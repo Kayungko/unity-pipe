@@ -3,7 +3,6 @@ package assetversion
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -50,31 +49,27 @@ func ListGitConflicts(ctx context.Context, dir string, inspection ConflictInspec
 	if err != nil {
 		return report, err
 	}
-	type indexEntry struct{ object, mode string }
-	paths := make(map[string][3]indexEntry)
+	paths := make(map[string][3]gitIndexEntry)
 	for _, line := range bytes.Split(output, []byte{0}) {
 		if len(line) == 0 {
 			continue
 		}
-		header, name, ok := strings.Cut(string(line), "\t")
-		fields := strings.Fields(header)
-		if !ok || len(fields) != 3 {
-			return report, fmt.Errorf("invalid Git unmerged index entry")
+		fields, name, err := gitIndexFields(line)
+		if err != nil {
+			return report, err
 		}
 		if !ValidDiffPath(name) {
 			continue
 		}
-		hash, err := hex.DecodeString(fields[1])
-		if err != nil || (len(hash) != 20 && len(hash) != 32) ||
-			len(fields[2]) != 1 || fields[2][0] < '1' || fields[2][0] > '3' {
-			return report, fmt.Errorf("invalid Git unmerged object or stage for %s", name)
+		if fields[2] == "0" {
+			return report, fmt.Errorf("unexpected stage zero in Git unmerged entries for %s", name)
 		}
 		stages := paths[name]
 		i := fields[2][0] - '1'
 		if stages[i].object != "" {
 			return report, fmt.Errorf("duplicate Git unmerged stage for %s", name)
 		}
-		stages[i] = indexEntry{fields[1], fields[0]}
+		stages[i] = gitIndexEntry{fields[1], fields[0]}
 		paths[name] = stages
 	}
 	read := func(ctx context.Context, files []file, consume func(file, []byte) error) error {
@@ -85,7 +80,7 @@ func ListGitConflicts(ctx context.Context, dir string, inspection ConflictInspec
 		item := PendingConflict{Path: name, Sides: ConflictSides{stages[0].object, stages[1].object, stages[2].object}}
 		var versions [3]*Version
 		for i, stage := range stages {
-			if stage.object != "" && stage.mode != "100644" && stage.mode != "100755" {
+			if stage.object != "" && !regularGitFile(stage.mode) {
 				item.Mergeability, item.Reason = "unsupported", "the Git index contains a non-regular file"
 				break
 			}

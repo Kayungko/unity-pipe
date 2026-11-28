@@ -290,6 +290,17 @@ upipe asset-conflicts --project-path D:/Workspace/Project --p4-ops D:/Tools/p4-o
 
 `mergeable` 表示 UnityYAMLMerge 已在项目外试合并并验证候选。缺少一侧、三方字段冲突或 P4 有待决的删除等操作时，报告为 `needs_review`。二进制、LFS 指针和暂不支持的资产类型报告为 `unsupported`。无合并工具、三侧输入不足或无法完成预演时，报告为 `unknown`。扫描成功时退出码为 `0`，零冲突返回空数组。命令只读工作区和版本控制状态，试合并的临时文件会被清理。
 
+`asset-resolve` 在 Git 工作区为单个未合并的文本 Prefab 或 Scene 生成计划。默认只预演。指定 `--method ours` 或 `--method theirs` 可以选用一侧的现有资产。`merge` 方法需要当前 Unity 版本的 UnityYAMLMerge，并要求预演生成干净的候选。
+
+```powershell
+upipe asset-resolve --project-path D:/Project --method theirs Assets/Scenes/Screen.unity --json
+upipe asset-resolve --project-path D:/Project --method theirs --confirm --plan PLAN_ID Assets/Scenes/Screen.unity --json
+```
+
+确认时使用预演返回的 `planId`。计划绑定当前项目、Git 三方内容、工作区文件、`.meta`、选择的方法和候选 SHA256。应用前关闭 Unity Editor。应用成功后，目标文件写入候选内容，Git 索引中的目标条目变为已解决。其余 staged 改动和未解决记录原样保留。退出码 `2` 表示参数错误，`20` 表示拒绝应用或应用失败。
+
+目标须有已跟踪且无冲突的 `.meta`。选取删除的一侧、需要 Git 自定义过滤的资产，以及非文本资产留给人工处理。如索引提交失败，命令尝试恢复工作区文件。若原文件暂时无法恢复，结构化结果给出 `recoveryPath`。
+
 `asset-merge-preview` 复用 `asset-conflict` 的三侧快照参数。传入本项目 Unity 版本附带的 UnityYAMLMerge。命令在独立临时目录运行，关闭外部 fallback。成功预演返回 `status: "merged"`、候选路径、SHA256 和相对双方的字段差异。可用 `--output-dir` 指定项目外的现有父目录，默认使用系统临时目录。
 
 冲突是预演结果，返回 `status: "conflicted"` 和退出码 `0`，并附三方分析及可用的原生冲突报告。只有通过工具和结构回读检查的结果才有 `candidate`。纯新增或纯删除无法交给原生三方工具，返回 `20`。参数错误返回 `2`，预演失败返回 `20`，超时返回 `21`。预演只输出候选文件，项目和版本库保持原状。

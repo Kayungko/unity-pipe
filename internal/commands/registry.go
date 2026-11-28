@@ -51,6 +51,7 @@ func All() []SubCommand {
 		AssetBlameCommand(),
 		AssetConflictCommand(),
 		AssetConflictsCommand(),
+		AssetResolveCommand(),
 		AssetMergePreviewCommand(),
 		AssetDiffCommand(),
 		JobCommand(),

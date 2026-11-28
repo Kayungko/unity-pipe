@@ -70,7 +70,7 @@
 | v0.1.54 | Method Reload 兼容修复，沿用现有 HotReload 入口。 | Editor 和 IL2CPP 开发 Player 分别验证 partial 类、未改方法、签名变化拒绝及恢复。 |
 | v0.1.55 | batchmode 构建通过 `--config` 从项目的 `.upipe/builds.json` 读取目标、场景、选项与输出路径。 | 两套配置实际构建并启动 Player 核对启动场景和开发标志。验证预检解析值、配置语法或 Unity 校验失败时的 JSON 和退出码，以及构建前后 Editor 设置回读。 |
 | v0.1.56 | `asset-conflicts` 直接读取 Git 索引和 P4 待 resolve 项。 | 在隔离 Unity 2022.3.23f1 生成同批资产，实测可合并、需人工处理、删除与修改、原生二进制和零冲突，核对工作区与冲突状态前后一致。 |
-| v0.1.57 | Git 单资产显式确认合并应用，复用 UnityYAMLMerge 预演。 | 验证干净合并、选择一侧、预演后状态漂移拒绝及失败恢复。 |
+| v0.1.57 | `asset-resolve` 默认预演，显式确认计划后应用单个 Git Prefab 或 Scene。 | 验证 UnityYAMLMerge 干净合并、选择现有的一侧、预演后状态漂移拒绝，以及索引落盘失败后文件与索引保持原状。用 Unity 重新加载应用后的 Prefab 和 Scene。 |
 | v0.1.58 | URP 14 场景 UGUI Image 替换预览，先 Sprite，再 Material。 | 验证 Overlay、Camera Canvas、同帧截图、遮罩、相机堆栈、源资产哈希及进程回收。 |
 | v0.1.59 | CI 只读仓库体检。 | 验证序列化模式、.meta 配对、包锁定及 Git LFS 诊断，可按严重级别判断是否阻断。 |
 | 暂缓 | GPU 计数器和耗时分析。 | 恢复前先确认目标开发 Player 能稳定采到 GPU 数据，再检验单位以及零值和缺测的区分。 |
