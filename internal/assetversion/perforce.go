@@ -34,6 +34,7 @@ func ValidChangelist(value string) bool {
 type p4Record struct {
 	DepotFile  string  `json:"depotFile"`
 	Dir        string  `json:"dir"`
+	Path       string  `json:"path"`
 	Rev        string  `json:"rev"`
 	Change     string  `json:"change"`
 	Severity   int     `json:"severity"`

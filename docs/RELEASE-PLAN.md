@@ -40,6 +40,8 @@
 
 **v0.1.54**（2026-11-28，`5261d86`）已发布。Editor Mono、Editor Interpreter 和 Windows IL2CPP 开发 Player 验证了同文件 partial 类、未改方法、签名拒绝及回滚。11 个附件回下载后 SHA256 全部一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.1.54)
 
+**v0.1.55**（2026-11-28，`29928f7`）已发布。隔离 Unity 2022.3.23f1 用两套命名配置实际构建并启动 Windows IL2CPP Player，预检、无效配置及构建后设置回读均已验收。11 个附件回下载后 SHA256 全部一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.1.55)
+
 ## 开发顺序与验收
 
 未发布版本号为计划，按顺序推进。各版用隔离的 Unity 2022.3.23f1 工程或对应版本生成的快照验收。GPU 继续暂缓，SGAME 先不动。
@@ -67,6 +69,10 @@
 | v0.1.53 | URP 14 场景预览先支持 SpriteRenderer 和 Renderer 材质槽替换。URP 的 UGUI 与 Prefab 预览单独验证。 | 新建隔离 2022.3.23f1 工程验收单 Base 相机、Base/Overlay 堆栈、两种替换和目标外像素，回归 Built-in。验收后按 `AGENTS.md` 归档并清理工程与 Unity Hub 条目。 |
 | v0.1.54 | Method Reload 兼容修复，沿用现有 HotReload 入口。 | Editor 和 IL2CPP 开发 Player 分别验证 partial 类、未改方法、签名变化拒绝及恢复。 |
 | v0.1.55 | batchmode 构建通过 `--config` 从项目的 `.upipe/builds.json` 读取目标、场景、选项与输出路径。 | 两套配置实际构建并启动 Player 核对启动场景和开发标志。验证预检解析值、配置语法或 Unity 校验失败时的 JSON 和退出码，以及构建前后 Editor 设置回读。 |
+| v0.1.56 | `asset-conflicts` 直接读取 Git 索引和 P4 待 resolve 项。 | 在隔离 Unity 2022.3.23f1 生成同批资产，实测可合并、需人工处理、删除与修改、原生二进制和零冲突，核对工作区与冲突状态前后一致。 |
+| v0.1.57 | Git 单资产显式确认合并应用，复用 UnityYAMLMerge 预演。 | 验证干净合并、选择一侧、预演后状态漂移拒绝及失败恢复。 |
+| v0.1.58 | URP 14 场景 UGUI Image 替换预览，先 Sprite，再 Material。 | 验证 Overlay、Camera Canvas、同帧截图、遮罩、相机堆栈、源资产哈希及进程回收。 |
+| v0.1.59 | CI 只读仓库体检。 | 验证序列化模式、.meta 配对、包锁定及 Git LFS 诊断，可按严重级别判断是否阻断。 |
 | 暂缓 | GPU 计数器和耗时分析。 | 恢复前先确认目标开发 Player 能稳定采到 GPU 数据，再检验单位以及零值和缺测的区分。 |
 
 ### Scene Preview 可行性记录

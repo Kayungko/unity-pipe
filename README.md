@@ -281,6 +281,15 @@ GUID 解析范围为选定版本中纳管的 `Assets/` 和 `Packages/`。报告�
 
 `asset-diff` 和 `asset-summary` 支持文本 `.asset`。按文件内 File ID 匹配主对象与子对象，展开 YAML 序列中的索引和字段。Unity 打包成标量的原生数组保留序列化值。引用各侧提供 `target`，同文件引用显示对象名，外部引用显示各版本的路径及状态；JSON 中原有 `fileId` 和 `asset` 仍可读。目标移动或删除时，`asset-summary` 也会报告内容未编辑的文本 `.asset` 的引用变化。对二进制 `.asset`，`asset-diff` 返回 `20` 和格式提示，`asset-summary` 在覆盖范围中标记被跳过的版本并继续输出报告。
 
+`asset-conflicts` 读取实际工作区的待解决状态。Git 使用索引的 stage 1/2/3，P4 读取指定 client 的 pending resolve。结果包含 Prefab、Scene 和 `.asset`。有三侧输入的文本 Prefab 或 Scene 可用 `--explain` 展开字段解释。报告的 `referenceContext: "asset_only"` 表示只读取涉冲突资产的内容，引用保留序列化值。
+
+```powershell
+upipe asset-conflicts --project-path D:/Project --explain --json
+upipe asset-conflicts --project-path D:/Workspace/Project --p4-ops D:/Tools/p4-ops.js --p4-port PORT --p4-user USER --p4-client CLIENT --p4-root //depot/Project --unity-yaml-merge "D:/Unity/Editor/Data/Tools/UnityYAMLMerge.exe" --explain --json
+```
+
+`mergeable` 表示 UnityYAMLMerge 已在项目外试合并并验证候选。缺少一侧、三方字段冲突或 P4 有待决的删除等操作时，报告为 `needs_review`。二进制、LFS 指针和暂不支持的资产类型报告为 `unsupported`。无合并工具、三侧输入不足或无法完成预演时，报告为 `unknown`。扫描成功时退出码为 `0`，零冲突返回空数组。命令只读工作区和版本控制状态，试合并的临时文件会被清理。
+
 `asset-merge-preview` 复用 `asset-conflict` 的三侧快照参数。传入本项目 Unity 版本附带的 UnityYAMLMerge。命令在独立临时目录运行，关闭外部 fallback。成功预演返回 `status: "merged"`、候选路径、SHA256 和相对双方的字段差异。可用 `--output-dir` 指定项目外的现有父目录，默认使用系统临时目录。
 
 冲突是预演结果，返回 `status: "conflicted"` 和退出码 `0`，并附三方分析及可用的原生冲突报告。只有通过工具和结构回读检查的结果才有 `candidate`。纯新增或纯删除无法交给原生三方工具，返回 `20`。参数错误返回 `2`，预演失败返回 `20`，超时返回 `21`。预演只输出候选文件，项目和版本库保持原状。

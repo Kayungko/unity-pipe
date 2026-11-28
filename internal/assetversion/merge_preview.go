@@ -49,6 +49,11 @@ func PreviewMerge(ctx context.Context, versions [3]*Version, name, tool, outputP
 	if err != nil {
 		return result, err
 	}
+	return previewMergeTrees(ctx, sides, analysis, name, tool, outputParent)
+}
+
+func previewMergeTrees(ctx context.Context, sides [3]conflictTree, analysis AssetConflictResult, name, tool, outputParent string) (MergePreviewResult, error) {
+	result := MergePreviewResult{Status: "failed", Analysis: analysis}
 	for _, side := range sides {
 		if side.snapshot.Exists {
 			continue
@@ -86,6 +91,8 @@ func PreviewMerge(ctx context.Context, versions [3]*Version, name, tool, outputP
 	cmd := exec.CommandContext(ctx, tool, "merge", "-h", "-p", "--fallback", "none", "-o", reportName,
 		inputs[0], inputs[2], inputs[1], output)
 	cmd.Dir = work
+	// UnityYAMLMerge may create its own temporary files even with fallback disabled.
+	cmd.Env = append(cmd.Environ(), "TMPDIR="+work, "TMP="+work, "TEMP="+work)
 	runErr := cmd.Run()
 	if ctx.Err() != nil {
 		return result, ctx.Err()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"reflect"
@@ -24,11 +25,13 @@ type document struct {
 	stripped bool
 }
 
+var errNonTextUnity = errors.New("expected Unity text YAML; binary and Git LFS pointers are unsupported")
+
 func parseUnity(data []byte) ([]document, error) {
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	headers := documentHeader.FindAllSubmatchIndex(data, -1)
 	if len(headers) == 0 {
-		return nil, fmt.Errorf("expected Unity text YAML; binary and Git LFS pointers are unsupported")
+		return nil, errNonTextUnity
 	}
 	result := make([]document, 0, len(headers))
 	ids := make(map[string]bool)
