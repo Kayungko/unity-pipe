@@ -140,8 +140,8 @@ namespace Unity.Pipeline.Preview
                     throw new InvalidOperationException("Scene Preview requires a graphics device");
                 if (pipeline != null && !urp)
                     throw new InvalidOperationException("Scene Preview requires the Built-in Render Pipeline or URP");
-                if (urp && (node == null || image))
-                    throw new InvalidOperationException("URP preview supports scene SpriteRenderer and Renderer replacements. Prefab and UGUI Image preview require the Built-in Render Pipeline.");
+                if (urp && node == null)
+                    throw new InvalidOperationException("Prefab preview requires the Built-in Render Pipeline. URP supports scene replacements.");
                 if (string.IsNullOrEmpty(package.replacementKind) != (node == null))
                     throw new ArgumentException("A scene replacement requires a Sprite or Material bundle and a target node");
 
@@ -350,8 +350,7 @@ namespace Unity.Pipeline.Preview
 
         private static Camera[] FindUrpBaseCameras(IEnumerable<Camera> cameras)
         {
-            var cameraDataType = Type.GetType(
-                "UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            var cameraDataType = FindUrpCameraDataType();
             var renderType = cameraDataType?.GetProperty("renderType");
             if (renderType == null)
                 throw new InvalidOperationException("Could not determine the URP camera render type in this Player");
@@ -361,6 +360,41 @@ namespace Unity.Pipeline.Preview
                 var data = camera.GetComponent(cameraDataType);
                 return data == null || renderType.GetValue(data)?.ToString() == "Base";
             }).ToArray();
+        }
+
+        private static Type FindUrpCameraDataType() => Type.GetType(
+            "UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+
+        private static IEnumerable<Camera> ActiveUrpOverlays(Camera baseCamera)
+        {
+            var dataType = FindUrpCameraDataType();
+            var data = baseCamera.GetComponent(dataType);
+            var stack = data == null ? null : dataType.GetProperty("cameraStack")?.GetValue(data) as IEnumerable<Camera>;
+            var renderType = dataType.GetProperty("renderType");
+            return (stack ?? Enumerable.Empty<Camera>()).Where(camera =>
+                camera != null && camera.isActiveAndEnabled && camera.gameObject.scene == baseCamera.gameObject.scene &&
+                camera.GetComponent(dataType) is Component overlayData &&
+                renderType?.GetValue(overlayData)?.ToString() == "Overlay");
+        }
+
+        private static Camera ResolveImageCamera(Scene host, Canvas canvas, bool urp)
+        {
+            if (canvas.renderMode != RenderMode.ScreenSpaceCamera)
+                return FindHostCamera(host, urp);
+
+            var camera = canvas.worldCamera;
+            if (camera == null || !camera.isActiveAndEnabled || camera.gameObject.scene != host)
+                throw new InvalidOperationException("The UGUI Canvas needs an enabled camera in the host scene");
+            if (!urp)
+                return camera;
+
+            var baseCameras = FindUrpBaseCameras(Camera.allCameras.Where(item => item.gameObject.scene == host));
+            if (baseCameras.Contains(camera))
+                return camera;
+            var owners = baseCameras.Where(item => ActiveUrpOverlays(item).Contains(camera)).ToArray();
+            if (owners.Length != 1)
+                throw new InvalidOperationException("The UGUI Canvas Overlay camera needs exactly one enabled URP Base camera stack");
+            return owners[0];
         }
 
         private static async Task RenderImageReplacement(Scene host, GameObject target, AssetBundle bundle,
@@ -375,9 +409,9 @@ namespace Unity.Pipeline.Preview
             var canvas = image.GetComponentInParent<Canvas>()?.rootCanvas;
             if (canvas == null || !canvas.isActiveAndEnabled)
                 throw new InvalidOperationException("The UGUI Image needs an enabled root Canvas");
-            var camera = canvas.renderMode == RenderMode.ScreenSpaceCamera ? canvas.worldCamera : FindHostCamera(host);
-            if (camera == null || !camera.isActiveAndEnabled || camera.gameObject.scene != host)
-                throw new InvalidOperationException("The UGUI Canvas needs an enabled camera in the host scene");
+            var camera = ResolveImageCamera(host, canvas, result is UrpReplacementResult);
+            if (result is UrpReplacementResult urp)
+                urp.camera = camera.name;
 
             result.component = "Image";
             if (package.replacementKind == "sprite")
@@ -417,21 +451,41 @@ namespace Unity.Pipeline.Preview
                 .Where(canvas => canvas.isActiveAndEnabled && canvas.isRootCanvas && canvas.gameObject.scene == host &&
                     canvas.renderMode == RenderMode.ScreenSpaceOverlay && canvas.targetDisplay == camera.targetDisplay)
                 .Select(canvas => (canvas, canvas.worldCamera, canvas.planeDistance)).ToArray();
+            var urp = result is UrpReplacementResult;
+            // URP 14 skips the screen overlay pass for a render texture. Bind those Canvases
+            // to the last enabled camera of the selected stack so the UI draws over the stack.
+            var overlayCamera = urp && overlays.Length > 0 ? ActiveUrpOverlays(camera).LastOrDefault() ?? camera : camera;
+            var originalMask = overlayCamera.cullingMask;
+            var layers = urp ? overlays.SelectMany(overlay => overlay.canvas.GetComponentsInChildren<Transform>(true))
+                .Select(item => (item.gameObject, item.gameObject.layer)).ToArray() : Array.Empty<(GameObject gameObject, int layer)>();
+            var remap = layers.Any(item => (originalMask & (1 << item.layer)) == 0);
             try
             {
-                // Screen-space Overlay is composed after camera rendering. Use the same temporary
-                // camera binding for both captures so the selected display's UI stays in the shot.
+                if (remap)
+                {
+                    // Include only the overlay hierarchy, without drawing scene objects on its old layers.
+                    var layer = FindUnusedLayer();
+                    overlayCamera.cullingMask |= 1 << layer;
+                    foreach (var item in layers)
+                        item.gameObject.layer = layer;
+                }
                 foreach (var overlay in overlays)
                 {
                     overlay.canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                    overlay.canvas.worldCamera = camera;
-                    overlay.canvas.planeDistance = camera.nearClipPlane +
-                        Mathf.Min(0.01f, (camera.farClipPlane - camera.nearClipPlane) * 0.5f);
+                    overlay.canvas.worldCamera = overlayCamera;
+                    overlay.canvas.planeDistance = overlayCamera.nearClipPlane +
+                        Mathf.Min(0.01f, (overlayCamera.farClipPlane - overlayCamera.nearClipPlane) * 0.5f);
                 }
-                CaptureReplacement(camera, output, result, replace, restore);
+                CaptureReplacement(camera, output, result, replace, restore, refreshCanvases: urp);
             }
             finally
             {
+                if (remap)
+                {
+                    foreach (var item in layers)
+                        item.gameObject.layer = item.layer;
+                    overlayCamera.cullingMask = originalMask;
+                }
                 foreach (var overlay in overlays)
                 {
                     overlay.canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -439,6 +493,17 @@ namespace Unity.Pipeline.Preview
                     overlay.canvas.planeDistance = overlay.planeDistance;
                 }
             }
+        }
+
+        private static int FindUnusedLayer()
+        {
+            var used = 0;
+            foreach (var item in UnityEngine.Object.FindObjectsOfType<Transform>(true))
+                used |= 1 << item.gameObject.layer;
+            for (var layer = 31; layer >= 0; --layer)
+                if ((used & (1 << layer)) == 0)
+                    return layer;
+            throw new InvalidOperationException("No free layer is available to render the URP Overlay Canvas");
         }
 
         private static GameObject FindNode(Scene host, string path)
@@ -461,18 +526,19 @@ namespace Unity.Pipeline.Preview
             return current.gameObject;
         }
 
-        private static void CaptureReplacement(Camera camera, string output, ReplacementResult result, Action replace, Action restore)
+        private static void CaptureReplacement(Camera camera, string output, ReplacementResult result, Action replace, Action restore,
+            bool refreshCanvases = false)
         {
             result.stage = "render";
             result.beforeFrame = Time.frameCount;
             var urp = result is UrpReplacementResult;
-            var before = Capture(camera, result.width, result.height, urp);
+            var before = Capture(camera, result.width, result.height, urp, refreshCanvases);
             byte[] after;
             try
             {
                 replace();
                 result.afterFrame = Time.frameCount;
-                after = Capture(camera, result.width, result.height, urp);
+                after = Capture(camera, result.width, result.height, urp, refreshCanvases);
             }
             finally
             {
@@ -560,7 +626,7 @@ namespace Unity.Pipeline.Preview
             return count;
         }
 
-        private static byte[] Capture(Camera camera, int width, int height, bool urp = false)
+        private static byte[] Capture(Camera camera, int width, int height, bool urp = false, bool refreshCanvases = false)
         {
             var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
             var previous = RenderTexture.active;
@@ -568,19 +634,30 @@ namespace Unity.Pipeline.Preview
             var pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
             try
             {
+                if (!urp || refreshCanvases)
+                {
+                    camera.targetTexture = target;
+                    Canvas.ForceUpdateCanvases();
+                }
                 if (urp)
                 {
                     var request = new RenderPipeline.StandardRequest { destination = target };
                     if (!RenderPipeline.SupportsRenderRequest(camera, request))
                         throw new InvalidOperationException("The URP Base camera does not support a full camera stack render request");
-                    RenderPipeline.SubmitRenderRequest(camera, request);
+                    if (refreshCanvases)
+                        RenderPipelineManager.beginCameraRendering += EmitCanvasGeometry;
+                    try
+                    {
+                        RenderPipeline.SubmitRenderRequest(camera, request);
+                    }
+                    finally
+                    {
+                        if (refreshCanvases)
+                            RenderPipelineManager.beginCameraRendering -= EmitCanvasGeometry;
+                    }
                 }
                 else
-                {
-                    camera.targetTexture = target;
-                    Canvas.ForceUpdateCanvases();
                     camera.Render();
-                }
                 RenderTexture.active = target;
                 pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 return ImageConversion.EncodeToPNG(pixels);
@@ -592,6 +669,13 @@ namespace Unity.Pipeline.Preview
                 RenderTexture.ReleaseTemporary(target);
                 UnityEngine.Object.Destroy(pixels);
             }
+        }
+
+        private static void EmitCanvasGeometry(ScriptableRenderContext context, Camera camera)
+        {
+            // A manual URP render request does not go through the Player's normal UI geometry emission.
+            if (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.VR)
+                ScriptableRenderContext.EmitGeometryForCamera(camera);
         }
 
         private static async Task Wait(AsyncOperation operation)

@@ -115,7 +115,7 @@ Camera Canvas 使用其配置的场景相机。预览会临时把该显示器上
 
 ### URP 14 场景替换
 
-URP 14 工程可沿用 SpriteRenderer 和 Renderer 材质槽的场景替换命令。场景须有一个启用的 Base 相机，或用 `MainCamera` 标签选定一个 Base 相机。截图使用该相机和它的 Overlay 堆栈，结果回传 `renderPipeline` 与 `camera`。Prefab 与 UGUI Image 预览的支持范围是 Built-in。
+URP 14 工程可沿用 SpriteRenderer、Renderer 材质槽和 `--component image` 的场景替换命令。Overlay Canvas 使用唯一启用的 Base 相机，或 `MainCamera` 标签选定的 Base 相机。Camera Canvas 绑定 Overlay 相机时，其相机必须属于唯一启用的 Base 堆栈。截图渲染完整堆栈并回传 `renderPipeline` 和 Base `camera`。离屏截图期间 Overlay Canvas 临时绑定到堆栈末端的相机。独立 Prefab 预览支持 Built-in。
 
 ## 快速开始
 

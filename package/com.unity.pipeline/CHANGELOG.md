@@ -5,7 +5,11 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.0-2022.28] - Local candidate
+## [0.6.0-2022.29] - Local candidate
+
+- Capture UGUI Image sprite and material replacement on URP 14. Bind screen overlays for offscreen capture and render the Base stack that owns a Camera Canvas.
+
+## [0.6.0-2022.28] - 2026-11-28
 
 - Reload tagged methods in any same-file declaration of a partial class. Reject signature changes against the Editor's compiled project before applying local overrides or pushing to a Player.
 
