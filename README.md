@@ -334,11 +334,14 @@ upipe pkg-status --project-path <project>           # 对比工程内版本 vs �
 
 ```powershell
 upipe repo-check --project-path D:/UnityProject --at HEAD --fail-on warning --lfs-min-mib 50 --json
+upipe repo-check --project-path D:/UnityProject --base origin/main --at HEAD --json
 upipe repo-check --project-path D:/UnityProject --p4-root //depot/UnityProject --p4-ops D:/Tools/p4-ops.js --p4-port PORT --p4-user USER --p4-client CLIENT --at 1234 --json
 ```
 
 `--fail-on error` 为默认值，`warning` 同时阻断警告，`none` 仅报告。达阈值时退出码为 `20`，完整列表在 `error.data.issues`。其他正常扫描返回 `0` 且使用 `data.issues`。直接依赖与 lock 中解析版本不同时给出警告，允许 Unity 正常调整解析版本。Git 属性检查需要 Git 2.40+，使用提交中的属性规则，要求 CI checkout 没有额外的 `.git/info/attributes` 规则。该命令检查版本库内指针及跟踪规则，LFS 远端对象可用性由 CI 的拉取步骤验证。
 
+
+指定 `--base` 后，阻断阈值仅应用于本次新增的问题。Git 传基线提交或引用，P4 传同一 depot 的已提交基线 CL。JSON 保留当前版本的完整 `issues`，并在 `comparison` 中列出已解析的 `base` 和 `new`、`existing`、`resolved`。孤立 `.meta` 和 Git LFS 问题可按唯一 Unity GUID 跟踪移动。缺失或无效 `.meta` 等没有可靠 GUID 的问题按相对路径匹配。重复 GUID 组或缺失传递依赖组增加成员会计入新增问题。
 
 ## 术语小词典
 

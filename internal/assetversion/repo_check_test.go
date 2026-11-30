@@ -62,3 +62,32 @@ func TestLFSPointerSize(t *testing.T) {
 		}
 	}
 }
+
+func TestRepositoryComparisonTracksMoveAndNewGroupMembers(t *testing.T) {
+	duplicate := func(paths ...string) RepoIssue {
+		return RepoIssue{Rule: "duplicate_guid", Path: paths[0], Severity: "error", guid: "duplicate",
+			Candidates: paths, members: paths}
+	}
+	orphan := func(path, guid string) RepoIssue {
+		return RepoIssue{Rule: "orphan_meta", Path: path, Severity: "error", guid: guid}
+	}
+	base := RepoCheckResult{Version: Identity{"git", "base"}, Issues: []RepoIssue{
+		orphan("Assets/Old.unity.meta", "moved"), orphan("Assets/Gone.unity.meta", "deleted"),
+		duplicate("Assets/A", "Assets/B", "Assets/C"),
+	}}
+	current := RepoCheckResult{Issues: []RepoIssue{
+		orphan("Assets/New.unity.meta", "moved"), duplicate("Assets/B", "Assets/C"),
+	}}
+	current.CompareBaseline(base)
+	current.ApplyThreshold("error")
+	if current.Blocked || len(current.Comparison.New) != 0 || len(current.Comparison.Existing) != 2 ||
+		len(current.Comparison.Resolved) != 1 || current.Comparison.Resolved[0].guid != "deleted" {
+		t.Fatalf("expected a retained move, a smaller group, and one resolution: %#v", current.Comparison)
+	}
+	current.Issues = append(current.Issues[:1], duplicate("Assets/B", "Assets/C", "Assets/D"))
+	current.CompareBaseline(base)
+	current.ApplyThreshold("error")
+	if !current.Blocked || len(current.Comparison.New) != 1 || current.Comparison.New[0].Rule != "duplicate_guid" {
+		t.Fatalf("expected new candidate to block: %#v", current.Comparison)
+	}
+}

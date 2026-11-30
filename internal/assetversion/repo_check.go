@@ -23,14 +23,19 @@ type RepoIssue struct {
 	Message    string   `json:"message"`
 	Package    string   `json:"package,omitempty"`
 	Candidates []string `json:"candidates,omitempty"`
+
+	guid    string
+	detail  string
+	members []string
 }
 
 type RepoCheckResult struct {
-	Version Identity    `json:"version"`
-	Checks  []RepoCheck `json:"checks"`
-	Issues  []RepoIssue `json:"issues"`
-	FailOn  string      `json:"failOn"`
-	Blocked bool        `json:"blocked"`
+	Version    Identity             `json:"version"`
+	Checks     []RepoCheck          `json:"checks"`
+	Issues     []RepoIssue          `json:"issues"`
+	FailOn     string               `json:"failOn"`
+	Blocked    bool                 `json:"blocked"`
+	Comparison *RepoCheckComparison `json:"comparison,omitempty"`
 }
 
 type RepoCheck struct {
@@ -41,12 +46,17 @@ type RepoCheck struct {
 
 func (v *Version) CheckRepository(ctx context.Context, project string, lfsMinBytes int64) (RepoCheckResult, error) {
 	report := RepoCheckResult{Version: v.Identity, Issues: []RepoIssue{}, Checks: []RepoCheck{}}
+	var inventory assetInventory
 	common := []struct {
 		name string
 		run  func(context.Context, *RepoCheckResult) error
 	}{
 		{"serialization", v.checkSerialization},
-		{"meta", v.checkRepositoryMetadata},
+		{"meta", func(ctx context.Context, result *RepoCheckResult) error {
+			var err error
+			inventory, err = v.checkRepositoryMetadata(ctx, result)
+			return err
+		}},
 		{"package_lock", v.checkPackageLock},
 	}
 	for _, check := range common {
@@ -63,11 +73,21 @@ func (v *Version) CheckRepository(ctx context.Context, project string, lfsMinByt
 	} else {
 		report.Checks = append(report.Checks, RepoCheck{"git_lfs", "not_applicable", "Git LFS applies to the Git backend only"})
 	}
+	for i := range report.Issues {
+		issue := &report.Issues[i]
+		if strings.HasPrefix(issue.Rule, "git_lfs_") {
+			guid := inventory.guidByPath[issue.Path]
+			if len(inventory.index[guid]) == 1 {
+				issue.guid = guid
+			}
+		}
+	}
 	return report, ctx.Err()
 }
 
-func (r *RepoCheckResult) add(rule, path, severity, message string) {
+func (r *RepoCheckResult) add(rule, path, severity, message string) *RepoIssue {
 	r.Issues = append(r.Issues, RepoIssue{Rule: rule, Path: path, Severity: severity, Message: message})
+	return &r.Issues[len(r.Issues)-1]
 }
 
 func (r *RepoCheckResult) check(ctx context.Context, name string, run func(context.Context, *RepoCheckResult) error) error {
@@ -104,10 +124,10 @@ func (v *Version) checkSerialization(ctx context.Context, r *RepoCheckResult) er
 	return nil
 }
 
-func (v *Version) checkRepositoryMetadata(ctx context.Context, r *RepoCheckResult) error {
-	issues, _, err := v.checkMetadata(ctx, "")
+func (v *Version) checkRepositoryMetadata(ctx context.Context, r *RepoCheckResult) (assetInventory, error) {
+	issues, inventory, err := v.checkMetadata(ctx, "")
 	if err != nil {
-		return err
+		return inventory, err
 	}
 	for _, issue := range issues {
 		path := issue.Path
@@ -120,10 +140,17 @@ func (v *Version) checkRepositoryMetadata(ctx context.Context, r *RepoCheckResul
 			"invalid_meta":   "The .meta file does not contain a valid Unity GUID.",
 			"duplicate_guid": "More than one Unity asset uses this GUID.",
 		}
-		r.Issues = append(r.Issues, RepoIssue{Rule: issue.Kind, Path: path, Severity: "error",
-			Message: messages[issue.Kind], Candidates: issue.Candidates})
+		finding := RepoIssue{Rule: issue.Kind, Path: path, Severity: "error",
+			Message: messages[issue.Kind], Candidates: issue.Candidates}
+		if issue.Kind == "duplicate_guid" || len(inventory.index[issue.GUID]) == 1 {
+			finding.guid = issue.GUID
+		}
+		if issue.Kind == "duplicate_guid" {
+			finding.members = issue.Candidates
+		}
+		r.Issues = append(r.Issues, finding)
 	}
-	return nil
+	return inventory, nil
 }
 
 type lockedPackage struct {
@@ -163,12 +190,14 @@ func (v *Version) checkPackageLock(ctx context.Context, r *RepoCheckResult) erro
 		r.add("package_lock_invalid", lockPath, "error", "The UPM lock file must have a dependencies object.")
 		return nil
 	}
-	issue := func(rule, severity, pkg, message string) {
-		r.Issues = append(r.Issues, RepoIssue{Rule: rule, Path: lockPath, Severity: severity, Package: pkg, Message: message})
+	issue := func(rule, severity, pkg, message string) *RepoIssue {
+		finding := r.add(rule, lockPath, severity, message)
+		finding.Package = pkg
+		return finding
 	}
 	for _, name := range sortedKeys(manifest.Dependencies) {
 		if !packageName.MatchString(name) || strings.TrimSpace(manifest.Dependencies[name]) == "" {
-			r.add("package_manifest_invalid", manifestPath, "error", "The project manifest contains an invalid dependency entry.")
+			r.add("package_manifest_invalid", manifestPath, "error", "The project manifest contains an invalid dependency entry.").detail = name
 			continue
 		}
 		pkg, exists := lock.Dependencies[name]
@@ -190,7 +219,7 @@ func (v *Version) checkPackageLock(ctx context.Context, r *RepoCheckResult) erro
 	for _, name := range sortedKeys(lock.Dependencies) {
 		pkg := lock.Dependencies[name]
 		if !packageName.MatchString(name) || pkg.Depth == nil || *pkg.Depth < 0 || pkg.Source == "" || pkg.Version == "" {
-			r.add("package_lock_invalid", lockPath, "error", "The UPM lock file contains a malformed package entry.")
+			r.add("package_lock_invalid", lockPath, "error", "The UPM lock file contains a malformed package entry.").detail = name
 			continue
 		}
 		_, requested := manifest.Dependencies[name]
@@ -212,7 +241,7 @@ func (v *Version) checkPackageLock(ctx context.Context, r *RepoCheckResult) erro
 		}
 		if len(missing) > 0 {
 			slices.Sort(missing)
-			issue("package_lock_missing_transitive", "error", name, "Locked transitive dependencies are missing: "+strings.Join(missing, ", ")+".")
+			issue("package_lock_missing_transitive", "error", name, "Locked transitive dependencies are missing: "+strings.Join(missing, ", ")+".").members = missing
 		}
 	}
 	return nil
@@ -237,7 +266,12 @@ func (v *Version) readRepoJSON(ctx context.Context, r *RepoCheckResult, path str
 
 func (r *RepoCheckResult) ApplyThreshold(failOn string) {
 	r.FailOn = failOn
-	for _, issue := range r.Issues {
+	r.Blocked = false
+	issues := r.Issues
+	if r.Comparison != nil {
+		issues = r.Comparison.New
+	}
+	for _, issue := range issues {
 		if failOn == "warning" || (failOn == "error" && issue.Severity == "error") {
 			r.Blocked = true
 			return

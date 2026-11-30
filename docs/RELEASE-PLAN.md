@@ -73,6 +73,7 @@
 | v0.1.57 | `asset-resolve` 默认预演，显式确认计划后应用单个 Git Prefab 或 Scene。 | 验证 UnityYAMLMerge 干净合并、选择现有的一侧、预演后状态漂移拒绝，以及索引落盘失败后文件与索引保持原状。用 Unity 重新加载应用后的 Prefab 和 Scene。 |
 | v0.1.58 | URP 14 场景 UGUI Image 替换预览，先 Sprite，再 Material。 | 验证 Overlay、Camera Canvas、同帧截图、遮罩、相机堆栈、源资产哈希及进程回收。 |
 | v0.1.59 | `repo-check` 只读检查 Git 提交和 P4 已提交 CL，可按严重级别阻断 CI。 | 对照 Unity 2022.3.23f1 生成的正常和异常快照，核对序列化模式、.meta 配对、UPM 锁定、Git LFS 规则和指针。验证退出码、P4 的 Git LFS 不适用状态及工作区哈希。 |
+| v0.1.60 | `repo-check --base` 对比 Git 或 P4 基线，仅以新增问题阻断 CI。 | 使用隔离 Unity 2022.3.23f1 工程生成 Git 和 P4 快照，交叉验证历史问题、移动、删除、新增告警和错误、无基线时的 JSON 兼容性及工作区哈希。 |
 | 暂缓 | GPU 计数器和耗时分析。 | 恢复前先确认目标开发 Player 能稳定采到 GPU 数据，再检验单位以及零值和缺测的区分。 |
 
 ### Scene Preview 可行性记录
