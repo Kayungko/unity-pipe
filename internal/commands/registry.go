@@ -46,6 +46,7 @@ func All() []SubCommand {
 		AssetGUIDCommand(),
 		AssetRefsCommand(),
 		AssetCheckCommand(),
+		RepoCheckCommand(),
 		AssetImpactCommand(),
 		AssetSummaryCommand(),
 		AssetBlameCommand(),

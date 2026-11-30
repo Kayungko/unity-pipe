@@ -328,6 +328,18 @@ upipe asset-resolve --project-path D:/Project --method theirs --confirm --plan P
 upipe pkg-status --project-path <project>           # 对比工程内版本 vs 仓库版本，再走 ② 安装
 ```
 
+### CI 仓库体检
+
+`repo-check` 检查指定 Git 提交（默认 `HEAD`）或 P4 已提交 CL。它读取版本内的 Editor 序列化设置、Unity `.meta`、UPM manifest 和 lock。Git 另外核对 `Assets/` 中实际 Git blob 的大小、所选提交的 `filter=lfs` 规则和 LFS 指针格式。P4 的 Git LFS 检查状态为 `not_applicable`。
+
+```powershell
+upipe repo-check --project-path D:/UnityProject --at HEAD --fail-on warning --lfs-min-mib 50 --json
+upipe repo-check --project-path D:/UnityProject --p4-root //depot/UnityProject --p4-ops D:/Tools/p4-ops.js --p4-port PORT --p4-user USER --p4-client CLIENT --at 1234 --json
+```
+
+`--fail-on error` 为默认值，`warning` 同时阻断警告，`none` 仅报告。达阈值时退出码为 `20`，完整列表在 `error.data.issues`。其他正常扫描返回 `0` 且使用 `data.issues`。直接依赖与 lock 中解析版本不同时给出警告，允许 Unity 正常调整解析版本。Git 属性检查需要 Git 2.40+，使用提交中的属性规则，要求 CI checkout 没有额外的 `.git/info/attributes` 规则。该命令检查版本库内指针及跟踪规则，LFS 远端对象可用性由 CI 的拉取步骤验证。
+
+
 ## 术语小词典
 
 | 词 | 白话解释 |

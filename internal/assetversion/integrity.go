@@ -50,13 +50,36 @@ func (v *Version) CheckIntegrity(ctx context.Context, under string) (IntegrityRe
 	result := IntegrityResult{
 		Version: v.Identity, Under: under, Issues: []IntegrityIssue{},
 	}
-	inventory, err := v.inventory(ctx)
+	issues, inventory, err := v.checkMetadata(ctx, under)
 	if err != nil {
 		return result, err
 	}
+	result.Issues = issues
+	scan, err := v.scanAllReferences(ctx, inventory.index, under)
+	if err != nil {
+		return result, err
+	}
+	result.ScannedFiles, result.SkippedFiles = scan.scanned, scan.skipped
+	result.Complete = len(scan.skipped) == 0
+	for _, use := range scan.uses {
+		if invalidReference(*use.Reference.Asset) {
+			result.Issues = append(result.Issues, IntegrityIssue{
+				Kind: "invalid_reference", Path: use.AssetPath, GUID: use.Reference.Asset.GUID, Use: &use,
+			})
+		}
+	}
+	return result, ctx.Err()
+}
+
+func (v *Version) checkMetadata(ctx context.Context, under string) ([]IntegrityIssue, assetInventory, error) {
+	issues := []IntegrityIssue{}
+	inventory, err := v.inventory(ctx)
+	if err != nil {
+		return nil, inventory, err
+	}
 	for _, name := range inventory.invalidMeta {
 		if withinScope(strings.TrimSuffix(name, ".meta"), under) {
-			result.Issues = append(result.Issues, IntegrityIssue{Kind: "invalid_meta", Path: name})
+			issues = append(issues, IntegrityIssue{Kind: "invalid_meta", Path: name})
 		}
 	}
 	for _, guid := range sortedKeys(inventory.index) {
@@ -68,11 +91,11 @@ func (v *Version) CheckIntegrity(ctx context.Context, under string) (IntegrityRe
 			for _, entry := range entries {
 				issue.Candidates = append(issue.Candidates, entry.name)
 			}
-			result.Issues = append(result.Issues, issue)
+			issues = append(issues, issue)
 		}
 		for _, entry := range entries {
 			if !entry.exists && withinScope(entry.name, under) {
-				result.Issues = append(result.Issues, IntegrityIssue{Kind: "orphan_meta", Path: entry.name + ".meta", GUID: guid})
+				issues = append(issues, IntegrityIssue{Kind: "orphan_meta", Path: entry.name + ".meta", GUID: guid})
 			}
 		}
 	}
@@ -91,23 +114,10 @@ func (v *Version) CheckIntegrity(ctx context.Context, under string) (IntegrityRe
 		}
 	}
 	for _, name := range sortedKeys(missing) {
-		result.Issues = append(result.Issues, IntegrityIssue{Kind: "missing_meta", Path: name})
+		issues = append(issues, IntegrityIssue{Kind: "missing_meta", Path: name})
 	}
 
-	scan, err := v.scanAllReferences(ctx, inventory.index, under)
-	if err != nil {
-		return result, err
-	}
-	result.ScannedFiles, result.SkippedFiles = scan.scanned, scan.skipped
-	result.Complete = len(scan.skipped) == 0
-	for _, use := range scan.uses {
-		if invalidReference(*use.Reference.Asset) {
-			result.Issues = append(result.Issues, IntegrityIssue{
-				Kind: "invalid_reference", Path: use.AssetPath, GUID: use.Reference.Asset.GUID, Use: &use,
-			})
-		}
-	}
-	return result, ctx.Err()
+	return issues, inventory, ctx.Err()
 }
 
 func ignoredUnityPath(name string) bool {
