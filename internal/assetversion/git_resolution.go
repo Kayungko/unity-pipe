@@ -195,11 +195,18 @@ func shaString(data []byte) string {
 }
 
 func readWorktreeFile(project, name string) ([]byte, os.FileMode, error) {
-	file := filepath.Join(project, filepath.FromSlash(name))
-	path, err := filepath.EvalSymlinks(file)
-	if err != nil || !sameWorkPath(file, path) {
-		return nil, 0, fmt.Errorf("missing or redirected worktree file: %s", name)
+	// The caller has resolved the project root. Check each descendant without
+	// following a junction or symlink, including the final file below.
+	dir := project
+	parts := strings.Split(name, "/")
+	for _, part := range parts[:len(parts)-1] {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if err != nil || info.Mode().Type() != os.ModeDir {
+			return nil, 0, fmt.Errorf("missing or redirected worktree directory for %s", name)
+		}
 	}
+	file := filepath.Join(dir, parts[len(parts)-1])
 	info, err := os.Lstat(file)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFileBytes {
 		return nil, 0, fmt.Errorf("worktree file must be regular and within the size limit: %s", name)
