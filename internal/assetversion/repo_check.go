@@ -36,6 +36,7 @@ type RepoCheckResult struct {
 	FailOn     string               `json:"failOn"`
 	Blocked    bool                 `json:"blocked"`
 	Comparison *RepoCheckComparison `json:"comparison,omitempty"`
+	Shelf      *P4ShelfIdentity     `json:"shelf,omitempty"`
 }
 
 type RepoCheck struct {

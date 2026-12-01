@@ -32,19 +32,23 @@ func ValidChangelist(value string) bool {
 }
 
 type p4Record struct {
-	DepotFile  string  `json:"depotFile"`
-	Dir        string  `json:"dir"`
-	Path       string  `json:"path"`
-	Rev        string  `json:"rev"`
-	Change     string  `json:"change"`
-	Severity   int     `json:"severity"`
-	Generic    int     `json:"generic"`
-	Data       *string `json:"data"`
-	FileRev    string  `json:"rev0"`
-	FileChange string  `json:"change0"`
-	FileUser   string  `json:"user0"`
-	FileTime   string  `json:"time0"`
-	FileAction string  `json:"action0"`
+	Permission     string  `json:"perm"`
+	ProtectionLine string  `json:"line"`
+	Unmap          *string `json:"unmap"`
+	Action         string  `json:"action"`
+	DepotFile      string  `json:"depotFile"`
+	Dir            string  `json:"dir"`
+	Path           string  `json:"path"`
+	Rev            string  `json:"rev"`
+	Change         string  `json:"change"`
+	Severity       int     `json:"severity"`
+	Generic        int     `json:"generic"`
+	Data           *string `json:"data"`
+	FileRev        string  `json:"rev0"`
+	FileChange     string  `json:"change0"`
+	FileUser       string  `json:"user0"`
+	FileTime       string  `json:"time0"`
+	FileAction     string  `json:"action0"`
 }
 
 func (p P4Options) raw(ctx context.Context, args ...string) (string, error) {
@@ -102,7 +106,7 @@ func OpenP4(ctx context.Context, options P4Options, change string) (*Version, er
 
 // OpenP4Project also reads ProjectSettings, which can affect test selection.
 func OpenP4Project(ctx context.Context, options P4Options, change string) (*Version, error) {
-	return openP4(ctx, options, change, "Assets", "Packages", "ProjectSettings")
+	return openP4(ctx, options, change, p4ProjectRoots[:]...)
 }
 
 func openP4(ctx context.Context, options P4Options, change string, roots ...string) (*Version, error) {
@@ -286,6 +290,10 @@ func (p P4Options) readMetadata(ctx context.Context, batch []file, consume func(
 }
 
 func (p P4Options) readAsset(ctx context.Context, ref file, consume func(file, []byte) error) error {
+	return p.readAssetWithOptions(ctx, ref, nil, consume)
+}
+
+func (p P4Options) readAssetWithOptions(ctx context.Context, ref file, flags []string, consume func(file, []byte) error) error {
 	output, err := os.CreateTemp("", "upipe-asset-*")
 	if err != nil {
 		return err
@@ -295,7 +303,8 @@ func (p P4Options) readAsset(ctx context.Context, ref file, consume func(file, [
 	if err := output.Close(); err != nil {
 		return err
 	}
-	if _, err := p.raw(ctx, "-Mj", "-ztag", "print", "-q", "-k", "-o", name, ref.object); err != nil {
+	args := append([]string{"-Mj", "-ztag", "print", "-q", "-k"}, flags...)
+	if _, err := p.raw(ctx, append(args, "-o", name, ref.object)...); err != nil {
 		return err
 	}
 	info, err := os.Stat(name)
