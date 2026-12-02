@@ -5,7 +5,11 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.0-2022.29] - Local candidate
+## [0.6.0-2022.30] - Local candidate
+
+- Render standalone Prefabs in URP 14 with a temporary Base camera. Support meshes and screen-space or world-space Canvases while keeping host geometry out of the capture.
+
+## [0.6.0-2022.29] - 2026-11-30
 
 - Capture UGUI Image sprite and material replacement on URP 14. Bind screen overlays for offscreen capture and render the Base stack that owns a Camera Canvas.
 

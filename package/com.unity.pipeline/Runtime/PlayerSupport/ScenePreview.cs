@@ -94,6 +94,13 @@ namespace Unity.Pipeline.Preview
             public string camera;
         }
 
+        [Serializable]
+        private sealed class UrpPrefabResult : Result
+        {
+            public string renderPipeline = "URP";
+            public string camera;
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Initialize()
         {
@@ -121,7 +128,11 @@ namespace Unity.Pipeline.Preview
             var pipeline = GraphicsSettings.currentRenderPipeline;
             var urp = pipeline != null &&
                 pipeline.GetType().FullName == "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset";
-            Result result = node == null ? new Result() : urp ? new UrpReplacementResult() : new ReplacementResult();
+            Result result;
+            if (node == null)
+                result = urp ? new UrpPrefabResult() : new Result();
+            else
+                result = urp ? new UrpReplacementResult() : new ReplacementResult();
             result.stage = "validate";
             result.graphicsDevice = SystemInfo.graphicsDeviceType.ToString();
             result.width = width;
@@ -140,8 +151,6 @@ namespace Unity.Pipeline.Preview
                     throw new InvalidOperationException("Scene Preview requires a graphics device");
                 if (pipeline != null && !urp)
                     throw new InvalidOperationException("Scene Preview requires the Built-in Render Pipeline or URP");
-                if (urp && node == null)
-                    throw new InvalidOperationException("Prefab preview requires the Built-in Render Pipeline. URP supports scene replacements.");
                 if (string.IsNullOrEmpty(package.replacementKind) != (node == null))
                     throw new ArgumentException("A scene replacement requires a Sprite or Material bundle and a target node");
 
@@ -201,11 +210,18 @@ namespace Unity.Pipeline.Preview
 
         private static async Task RenderPrefab(Scene scene, GameObject prefab, string output, Result result)
         {
-            var stage = CreateRoot("Preview", scene);
+            var urp = result is UrpPrefabResult;
+            var layer = urp ? FindUnusedLayer("No free layer is available to isolate the URP preview Prefab") : PreviewLayer;
+            var stage = CreateRoot("Preview", scene, layer);
             stage.SetActive(false);
             var clone = UnityEngine.Object.Instantiate(prefab, stage.transform, false);
             foreach (var transform in clone.GetComponentsInChildren<Transform>(true))
-                transform.gameObject.layer = PreviewLayer;
+                transform.gameObject.layer = layer;
+            if (urp)
+            {
+                foreach (var authoredCamera in clone.GetComponentsInChildren<Camera>(true))
+                    authoredCamera.enabled = false;
+            }
             var behaviours = clone.GetComponentsInChildren<MonoBehaviour>(true);
             result.behaviourTypes = behaviours.Where(item => item != null).Select(item => item.GetType().FullName).Distinct().ToArray();
             result.missingScripts = behaviours.Count(item => item == null);
@@ -219,7 +235,13 @@ namespace Unity.Pipeline.Preview
                 .Where(canvas => canvas.isActiveAndEnabled && canvas.isRootCanvas)
                 .ToArray();
             var screenCanvases = rootCanvases.Where(canvas => canvas.renderMode != RenderMode.WorldSpace).ToArray();
-            var camera = CreateCamera(scene, result.width, result.height);
+            var camera = CreateCamera(scene, result.width, result.height, layer);
+            if (result is UrpPrefabResult urpResult)
+            {
+                urpResult.camera = camera.name;
+                camera.allowHDR = false;
+                camera.allowMSAA = false;
+            }
             if (screenCanvases.Length > 0)
             {
                 result.renderMode = "canvas";
@@ -248,7 +270,25 @@ namespace Unity.Pipeline.Preview
                     result.canvases = FrameWorldCanvases(camera, rootCanvases);
                 }
             }
-            File.WriteAllBytes(Path.Combine(output, "preview.png"), Capture(camera, result.width, result.height));
+            if (urp)
+            {
+                foreach (var canvas in rootCanvases)
+                    canvas.worldCamera = camera;
+            }
+            var hostLights = urp ? UnityEngine.Object.FindObjectsOfType<Light>()
+                .Where(light => light.enabled && light.gameObject.scene != scene).ToArray() : Array.Empty<Light>();
+            foreach (var light in hostLights)
+                light.enabled = false;
+            try
+            {
+                var pixels = Capture(camera, result.width, result.height, urp, urp && rootCanvases.Length > 0);
+                File.WriteAllBytes(Path.Combine(output, "preview.png"), pixels);
+            }
+            finally
+            {
+                foreach (var light in hostLights)
+                    light.enabled = true;
+            }
         }
 
         private static async Task RenderReplacement(Scene host, AssetBundle bundle, PreviewPackage package, string node,
@@ -464,7 +504,7 @@ namespace Unity.Pipeline.Preview
                 if (remap)
                 {
                     // Include only the overlay hierarchy, without drawing scene objects on its old layers.
-                    var layer = FindUnusedLayer();
+                    var layer = FindUnusedLayer("No free layer is available to render the URP Overlay Canvas");
                     overlayCamera.cullingMask |= 1 << layer;
                     foreach (var item in layers)
                         item.gameObject.layer = layer;
@@ -495,7 +535,7 @@ namespace Unity.Pipeline.Preview
             }
         }
 
-        private static int FindUnusedLayer()
+        private static int FindUnusedLayer(string failure)
         {
             var used = 0;
             foreach (var item in UnityEngine.Object.FindObjectsOfType<Transform>(true))
@@ -503,7 +543,7 @@ namespace Unity.Pipeline.Preview
             for (var layer = 31; layer >= 0; --layer)
                 if ((used & (1 << layer)) == 0)
                     return layer;
-            throw new InvalidOperationException("No free layer is available to render the URP Overlay Canvas");
+            throw new InvalidOperationException(failure);
         }
 
         private static GameObject FindNode(Scene host, string path)
@@ -548,19 +588,19 @@ namespace Unity.Pipeline.Preview
             File.WriteAllBytes(Path.Combine(output, "preview.png"), after);
         }
 
-        private static GameObject CreateRoot(string name, Scene scene)
+        private static GameObject CreateRoot(string name, Scene scene, int layer = PreviewLayer)
         {
-            var root = new GameObject(name) { layer = PreviewLayer };
+            var root = new GameObject(name) { layer = layer };
             SceneManager.MoveGameObjectToScene(root, scene);
             return root;
         }
 
-        private static Camera CreateCamera(Scene scene, int width, int height)
+        private static Camera CreateCamera(Scene scene, int width, int height, int layer)
         {
-            var camera = CreateRoot("Preview Camera", scene).AddComponent<Camera>();
+            var camera = CreateRoot("Preview Camera", scene, layer).AddComponent<Camera>();
             camera.enabled = false;
             camera.orthographic = true;
-            camera.cullingMask = 1 << PreviewLayer;
+            camera.cullingMask = 1 << layer;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(0.12f, 0.14f, 0.17f);
             camera.aspect = (float)width / height;
