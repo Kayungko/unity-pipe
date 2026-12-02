@@ -1,0 +1,287 @@
+package commands
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Kayungko/unity-pipe/internal/protocol"
+)
+
+type previewBatchConfig struct {
+	PlayerExe string             `json:"playerExe"`
+	Cases     []previewBatchCase `json:"cases"`
+}
+
+type previewBatchCase struct {
+	ID               string `json:"id"`
+	BundleDir        string `json:"bundleDir"`
+	Baseline         string `json:"baseline,omitempty"`
+	BeforeBaseline   string `json:"beforeBaseline,omitempty"`
+	Node             string `json:"node,omitempty"`
+	Component        string `json:"component,omitempty"`
+	Width            int    `json:"width,omitempty"`
+	Height           int    `json:"height,omitempty"`
+	MaterialSlot     int    `json:"materialSlot,omitempty"`
+	ChannelTolerance int    `json:"channelTolerance,omitempty"`
+	MaxChangedPixels int    `json:"maxChangedPixels,omitempty"`
+}
+
+type previewBatchReport struct {
+	ReportPath string                   `json:"reportPath"`
+	ExitCode   int                      `json:"exitCode"`
+	Cases      []previewBatchCaseReport `json:"cases"`
+}
+
+type previewBatchCaseReport struct {
+	ID          string             `json:"id"`
+	Status      string             `json:"status"`
+	ExitCode    *int               `json:"exitCode,omitempty"`
+	Message     string             `json:"message,omitempty"`
+	Preview     *previewResult     `json:"preview,omitempty"`
+	Comparisons []previewImageDiff `json:"comparisons"`
+}
+
+var previewCaseID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
+
+func PreviewBatchCommand() SubCommand {
+	return SubCommand{
+		Name: "preview-batch", NoRuntime: true,
+		Synopsis: "capture and compare multiple Unity previews from a JSON manifest",
+		Run: func(rt *Runtime, args []string) (any, error) {
+			fs := newFlagSet("upipe preview-batch")
+			config := fs.String("config", "", "JSON file defining a preview Player and its cases")
+			output := fs.String("output-dir", "", "new directory for images, diffs, logs and report.json")
+			attachShared(fs, rt.Opts)
+			rest, err := parseArgs(fs, args)
+			if err != nil {
+				return nil, err
+			}
+			if len(rest) != 0 || *config == "" || *output == "" || rt.Opts.Timeout < 0 ||
+				rt.Opts.ProjectPath != "" || rt.Opts.PlayerPath != "" {
+				return nil, usageErr("preview-batch requires --config and --output-dir")
+			}
+			if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+				return nil, usageErr("preview-batch: Windows x64 is required")
+			}
+			directory, err := filepath.Abs(*output)
+			if err != nil {
+				return nil, usageErr("preview-batch: invalid --output-dir")
+			}
+			spec, err := readPreviewBatch(*config, directory)
+			if err != nil {
+				return nil, usageErr("preview-batch: " + err.Error())
+			}
+			if err := os.Mkdir(directory, 0755); err != nil {
+				return nil, usageErr("preview-batch: create a new output directory under an existing parent: " + err.Error())
+			}
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return runPreviewBatch(ctx, spec, directory, rt.Opts.Timeout)
+		},
+	}
+}
+
+func readPreviewBatch(path, output string) (previewBatchConfig, error) {
+	var spec previewBatchConfig
+	full, err := filepath.Abs(path)
+	if err != nil {
+		return spec, err
+	}
+	file, err := os.Open(full)
+	if err != nil {
+		return spec, err
+	}
+	defer file.Close()
+	const limit = 1 << 20
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return spec, err
+	}
+	if len(raw) > limit {
+		return spec, fmt.Errorf("manifest exceeds 1 MiB")
+	}
+	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&spec); err != nil {
+		return spec, fmt.Errorf("invalid manifest: %w", err)
+	}
+	if dec.Decode(new(json.RawMessage)) != io.EOF {
+		return spec, fmt.Errorf("manifest must contain one JSON object")
+	}
+	if spec.PlayerExe == "" || !strings.EqualFold(filepath.Ext(spec.PlayerExe), ".exe") || len(spec.Cases) == 0 {
+		return spec, fmt.Errorf("set playerExe to a Windows Player executable and supply at least one case")
+	}
+	base := filepath.Dir(full)
+	resolve := func(input string) string {
+		if input == "" || filepath.IsAbs(input) {
+			return input
+		}
+		return filepath.Join(base, input)
+	}
+	spec.PlayerExe = resolve(spec.PlayerExe)
+	seen := make(map[string]bool)
+	for i := range spec.Cases {
+		item := &spec.Cases[i]
+		id := strings.ToLower(item.ID)
+		if !previewCaseID.MatchString(item.ID) || !filepath.IsLocal(item.ID) || seen[id] {
+			return spec, fmt.Errorf("case %d has an invalid or duplicate id", i+1)
+		}
+		seen[id] = true
+		if item.Width == 0 {
+			item.Width = 768
+		}
+		if item.Height == 0 {
+			item.Height = 768
+		}
+		if err := item.validate(); err != nil {
+			return spec, fmt.Errorf("case %s: %w", item.ID, err)
+		}
+		item.BundleDir = resolve(item.BundleDir)
+		item.Baseline, item.BeforeBaseline = resolve(item.Baseline), resolve(item.BeforeBaseline)
+		for _, baseline := range []string{item.Baseline, item.BeforeBaseline} {
+			if baseline == "" {
+				continue
+			}
+			rel, err := filepath.Rel(output, baseline)
+			if err == nil && filepath.IsLocal(rel) {
+				return spec, fmt.Errorf("case %s: the baseline must be outside the output directory", item.ID)
+			}
+		}
+	}
+	return spec, nil
+}
+
+func (item previewBatchCase) validate() error {
+	if item.BundleDir == "" || !validPreviewSize(item.Width, item.Height) {
+		return fmt.Errorf("set bundleDir and use dimensions from 64 to 4096")
+	}
+	if item.Node != "" && !validPreviewNode(item.Node) {
+		return fmt.Errorf("node must be an absolute scene hierarchy path")
+	}
+	if item.MaterialSlot < 0 || (item.Node == "" && (item.MaterialSlot != 0 || item.BeforeBaseline != "")) ||
+		(item.Component != "" && (item.Component != "image" || item.Node == "" || item.MaterialSlot != 0)) {
+		return fmt.Errorf("materialSlot and beforeBaseline require a scene replacement, and component image takes no material slot")
+	}
+	if item.ChannelTolerance < 0 || item.ChannelTolerance > 255 ||
+		item.MaxChangedPixels < 0 || item.MaxChangedPixels > item.Width*item.Height {
+		return fmt.Errorf("visual thresholds are outside the image or channel range")
+	}
+	return nil
+}
+
+func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory string, budget time.Duration) (any, error) {
+	report := previewBatchReport{ReportPath: filepath.Join(directory, "report.json"),
+		Cases: make([]previewBatchCaseReport, len(spec.Cases))}
+	for i, item := range spec.Cases {
+		report.Cases[i] = previewBatchCaseReport{ID: item.ID, Status: "not_run", Comparisons: []previewImageDiff{}}
+	}
+	for i, item := range spec.Cases {
+		if ctx.Err() != nil {
+			break
+		}
+		row := &report.Cases[i]
+		err := runPreviewBatchCase(ctx, spec.PlayerExe, filepath.Join(directory, item.ID), budget, item, row)
+		code := 0
+		if err != nil {
+			result := protocol.AsUpipeError(err)
+			code, row.Message = result.Code, result.Message
+			if ctx.Err() != nil || code == protocol.ExitJobCancelled {
+				code, row.Status = protocol.ExitJobCancelled, "cancelled"
+			} else if row.Status == "not_run" {
+				row.Status = "failed"
+			}
+			report.ExitCode = protocol.ExitCommandFailed
+		}
+		row.ExitCode = &code
+	}
+	if ctx.Err() != nil {
+		report.ExitCode = protocol.ExitJobCancelled
+	}
+	data, err := json.MarshalIndent(report, "", "  ")
+	if err == nil {
+		file, openErr := os.OpenFile(report.ReportPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		err = openErr
+		if err == nil {
+			_, writeErr := file.Write(append(data, '\n'))
+			err = errors.Join(writeErr, file.Close())
+		}
+	}
+	if err != nil {
+		report.ExitCode = protocol.ExitInternal
+		return nil, &protocol.UpipeError{Code: report.ExitCode, Kind: "PreviewBatchReportFailed", Message: err.Error(), Data: report}
+	}
+	if report.ExitCode == protocol.ExitJobCancelled {
+		result := protocol.ErrJobCancelled("preview batch cancelled")
+		result.Data = report
+		return nil, result
+	}
+	if report.ExitCode != 0 {
+		result := batchErr("PreviewBatchFailed", "one or more preview cases failed or differed from their baselines")
+		result.Data = report
+		return nil, result
+	}
+	return report, nil
+}
+
+func runPreviewBatchCase(ctx context.Context, executable, directory string, budget time.Duration, item previewBatchCase, row *previewBatchCaseReport) error {
+	if err := os.Mkdir(directory, 0755); err != nil {
+		return err
+	}
+	image := filepath.Join(directory, "preview.png")
+	replacement := previewReplacement{Node: item.Node, MaterialSlot: item.MaterialSlot, Image: item.Component == "image"}
+	if item.Node != "" {
+		replacement.BeforePath = filepath.Join(directory, "before.png")
+	}
+	capture, err := renderPreviewInContext(ctx, executable, item.BundleDir, image, filepath.Join(directory, "player.log"),
+		item.Width, item.Height, budget, replacement)
+	row.Preview = &capture
+	if err != nil {
+		return err
+	}
+
+	targets := []struct{ image, actual, baseline string }{
+		{"before", capture.BeforeImagePath, item.BeforeBaseline},
+		{"preview", capture.ImagePath, item.Baseline},
+	}
+	row.Status = "captured"
+	different := false
+	var comparisonErr error
+	for _, target := range targets {
+		if target.baseline == "" {
+			continue
+		}
+		diff, err := comparePreviewImages(ctx, target.actual, target.baseline,
+			filepath.Join(directory, target.image+"-diff.png"), item.ChannelTolerance, item.MaxChangedPixels)
+		diff.Image = target.image
+		if err != nil {
+			diff.Message = err.Error()
+			comparisonErr = errors.Join(comparisonErr, err)
+		}
+		row.Comparisons = append(row.Comparisons, diff)
+		different = different || diff.Status != "match"
+	}
+	if comparisonErr != nil {
+		row.Status = "failed"
+		return batchErr("PreviewComparisonFailed", comparisonErr.Error())
+	}
+	if different {
+		row.Status = "different"
+		return batchErr("PreviewDifference", "visual difference exceeds the configured threshold or image dimensions differ")
+	}
+	if len(row.Comparisons) != 0 {
+		row.Status = "passed"
+	}
+	return nil
+}

@@ -119,6 +119,47 @@ URP 14 工程可沿用 SpriteRenderer、Renderer 材质槽和 `--component image
 
 URP 14 也支持独立 Prefab 预览，包括 3D 网格、Screen Space Overlay、Screen Space Camera 和 World Space Canvas。使用相同的 Prefab 打包与预览入口。URP Player 通过专用 Base 相机和空闲层捕获，结果回传 `renderPipeline` 和 `camera`。
 
+### 批量截图与视觉回归
+
+指定一个已构建的 Windows 预览 Player，以及一组用该 Player 捕获的 Prefab 或场景替换。相对路径按配置文件所在目录解析。每项输出独立的截图和 Player 日志。
+
+```json
+{
+  "playerExe": "Builds/Preview.exe",
+  "cases": [
+    {
+      "id": "mesh",
+      "bundleDir": "Bundles/Mesh",
+      "width": 720,
+      "height": 480,
+      "baseline": "Baselines/mesh.png"
+    },
+    {
+      "id": "image-replacement",
+      "bundleDir": "Bundles/NewImage",
+      "node": "/Canvas/Target",
+      "component": "image",
+      "width": 720,
+      "height": 480,
+      "beforeBaseline": "Baselines/image-before.png",
+      "baseline": "Baselines/image-after.png",
+      "channelTolerance": 2,
+      "maxChangedPixels": 12
+    }
+  ]
+}
+```
+
+```powershell
+upipe preview-batch --config visual-check.json --output-dir artifacts/visual-run --json
+```
+
+`--output-dir` 须是现有父目录下的新目录。`width` 和 `height` 默认 768。Prefab 截图可省略 `baseline`，仅捕获。场景替换还支持 `beforeBaseline` 和 Renderer 的 `materialSlot`。基准图保持原样。
+
+比较使用解码后的 8 位 RGBA 像素。任一通道差值严格大于 `channelTolerance` 才计为变化像素，默认容差和变化像素上限都是 0。两个基准都存在时分别应用阈值。差异图用洋红标出变化像素，尺寸不一致时报告 `size_mismatch`。
+
+单项失败后继续执行。每项记录其退出码，`--timeout` 按单项捕获计时。任一项失败或超出差异阈值时批次返回 `20`，取消返回 `22`，无失败返回 `0`。完整汇总写入 `report.json`，也可从 `--json` 的 `data` 或 `error.data` 读取。
+
 ## 快速开始
 
 ### 前置条件

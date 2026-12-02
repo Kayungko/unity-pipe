@@ -97,11 +97,11 @@ func PreviewCommand() SubCommand {
 			if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
 				return nil, usageErr("preview: Windows x64 is required")
 			}
-			if *width < 64 || *width > 4096 || *height < 64 || *height > 4096 {
+			if !validPreviewSize(*width, *height) {
 				return nil, usageErr("preview: width and height must be between 64 and 4096")
 			}
 			if (*node == "") != (*before == "") || *slot < 0 || (*node == "" && *slot != 0) ||
-				(*node != "" && (!strings.HasPrefix(*node, "/") || strings.HasSuffix(*node, "/") || strings.Contains(*node, "//"))) {
+				(*node != "" && !validPreviewNode(*node)) {
 				return nil, usageErr("preview: use an absolute --node with --before-path and a nonnegative material slot")
 			}
 			if *component != "" && (*component != "image" || *node == "" || *slot != 0) {
@@ -111,6 +111,14 @@ func PreviewCommand() SubCommand {
 			return renderPreview(*executable, *bundle, *image, *log, *width, *height, rt.Opts.Timeout, replacement)
 		},
 	}
+}
+
+func validPreviewSize(width, height int) bool {
+	return width >= 64 && width <= 4096 && height >= 64 && height <= 4096
+}
+
+func validPreviewNode(node string) bool {
+	return strings.HasPrefix(node, "/") && !strings.HasSuffix(node, "/") && !strings.Contains(node, "//")
 }
 
 func readPreviewMetadata(path string) (previewMetadata, error) {
@@ -127,23 +135,33 @@ func readPreviewMetadata(path string) (previewMetadata, error) {
 }
 
 func renderPreview(executable, bundle, image, log string, width, height int, budget time.Duration, replacement previewReplacement) (any, error) {
+	signalled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	result, err := renderPreviewInContext(signalled, executable, bundle, image, log, width, height, budget, replacement)
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func renderPreviewInContext(parent context.Context, executable, bundle, image, log string, width, height int, budget time.Duration, replacement previewReplacement) (previewResult, error) {
 	out := previewResult{Stage: "validate"}
-	failed := func(message string) (any, error) {
+	failed := func(message string) (previewResult, error) {
 		e := batchErr("ScenePreviewFailed", message)
 		e.Data = out
-		return nil, e
+		return out, e
 	}
 	executable, err := filepath.Abs(executable)
 	if err != nil || !strings.EqualFold(filepath.Ext(executable), ".exe") {
-		return nil, usageErr("preview: expected a valid .exe path")
+		return out, usageErr("preview: expected a valid .exe path")
 	}
 	bundle, err = filepath.Abs(bundle)
 	if err != nil {
-		return nil, usageErr("preview: invalid bundle path")
+		return out, usageErr("preview: invalid bundle path")
 	}
 	image, err = filepath.Abs(image)
 	if err != nil || !strings.EqualFold(filepath.Ext(image), ".png") {
-		return nil, usageErr("preview: expected a valid .png output path")
+		return out, usageErr("preview: expected a valid .png output path")
 	}
 	host, err := readPreviewMetadata(executable + ".scene-preview.json")
 	if err != nil {
@@ -166,7 +184,7 @@ func renderPreview(executable, bundle, image, log string, width, height int, bud
 	case "", "material":
 	case "sprite":
 		if replacement.MaterialSlot != 0 {
-			return nil, usageErr("preview: material slots only apply to Material replacement")
+			return out, usageErr("preview: material slots only apply to Material replacement")
 		}
 	default:
 		return failed("unknown replacement kind in the preview package")
@@ -180,11 +198,11 @@ func renderPreview(executable, bundle, image, log string, width, height int, bud
 	if replacement.Node != "" {
 		before, err := filepath.Abs(replacement.BeforePath)
 		if err != nil || !strings.EqualFold(filepath.Ext(before), ".png") || strings.EqualFold(before, image) {
-			return nil, usageErr("preview: --before-path must be a distinct .png path")
+			return out, usageErr("preview: --before-path must be a distinct .png path")
 		}
 		logPath, err := filepath.Abs(log)
 		if err == nil && (strings.EqualFold(logPath, before) || strings.EqualFold(logPath, image)) {
-			return nil, usageErr("preview: the Player log needs a separate path")
+			return out, usageErr("preview: the Player log needs a separate path")
 		}
 		if _, err := os.Lstat(before); !os.IsNotExist(err) {
 			return failed("before PNG output path must be new")
@@ -202,12 +220,10 @@ func renderPreview(executable, bundle, image, log string, width, height int, bud
 	}
 	defer os.RemoveAll(staging)
 
-	signalled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if budget == 0 {
 		budget = time.Minute
 	}
-	ctx, cancel := context.WithTimeout(signalled, budget)
+	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 
 	out.Stage = "startup"
@@ -255,7 +271,7 @@ func renderPreview(executable, bundle, image, log string, width, height int, bud
 			e.Retryable = false
 		}
 		e.Data = out
-		return nil, e
+		return out, e
 	}
 
 	data, readErr := os.ReadFile(filepath.Join(staging, "result.json"))
