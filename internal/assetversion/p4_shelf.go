@@ -72,8 +72,10 @@ func OpenP4Shelf(ctx context.Context, options P4Options, base *Version, change s
 		return nil, fmt.Errorf("P4 shelf has no complete, visible Unity files under the selected depot root")
 	}
 
+	provenance := P4ShelfIdentity{change, digest}
 	version := &Version{
 		Identity: Identity{"p4", change},
+		shelf:    &provenance,
 		files:    paths,
 		read: func(ctx context.Context, refs []file, consume func(file, []byte) error) error {
 			// Submitted metadata retains the existing batching behavior.
@@ -104,7 +106,7 @@ func OpenP4Shelf(ctx context.Context, options P4Options, base *Version, change s
 			return nil
 		},
 	}
-	return &P4Shelf{Version: version, Source: P4ShelfIdentity{change, digest}, options: options}, nil
+	return &P4Shelf{Version: version, Source: provenance, options: options}, nil
 }
 
 func applyShelfFile(paths map[string]file, shelved map[string]p4ShelfFile, name, rev string, entry p4ShelfFile, change string) error {

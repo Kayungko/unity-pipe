@@ -97,11 +97,7 @@ func RepoCheckCommand() SubCommand {
 }
 
 func inspectShelvedRepository(ctx context.Context, options assetversion.P4Options, project, change, base string, minBytes int64) (assetversion.RepoCheckResult, error) {
-	baseline, err := assetversion.OpenP4Project(ctx, options, base)
-	if err != nil {
-		return assetversion.RepoCheckResult{}, err
-	}
-	shelf, err := assetversion.OpenP4Shelf(ctx, options, baseline, change)
+	baseline, shelf, err := openP4ShelfComparison(ctx, options, base, change)
 	if err != nil {
 		return assetversion.RepoCheckResult{}, err
 	}
@@ -119,6 +115,15 @@ func inspectShelvedRepository(ctx context.Context, options assetversion.P4Option
 	report.CompareBaseline(before)
 	report.Shelf = &shelf.Source
 	return report, nil
+}
+
+func openP4ShelfComparison(ctx context.Context, options assetversion.P4Options, base, change string) (*assetversion.Version, *assetversion.P4Shelf, error) {
+	baseline, err := assetversion.OpenP4Project(ctx, options, base)
+	if err != nil {
+		return nil, nil, err
+	}
+	shelf, err := assetversion.OpenP4Shelf(ctx, options, baseline, change)
+	return baseline, shelf, err
 }
 
 func inspectRepository(ctx context.Context, rt *Runtime, source *assetSourceFlags, revision string, minBytes int64) (assetversion.RepoCheckResult, error) {

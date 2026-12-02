@@ -17,6 +17,16 @@ on:
       affected_to:
         description: Target Git revision for affected test selection
         type: string
+      repo_base:
+        description: Git baseline for the checked-out ref, or submitted P4 baseline for a shelf
+        type: string
+      p4_shelved:
+        description: P4 shelved changelist for read-only review without Unity
+        type: string
+      report_only_references:
+        description: Report newly invalid references without blocking
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,7 +50,7 @@ jobs:
         run: |
           $path = Join-Path $env:RUNNER_TEMP "unity-ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           "directory=$path" >> $env:GITHUB_OUTPUT
-      - name: Run Unity tests and build
+      - name: Review changes and run Unity CI
         shell: pwsh
         env:
           ARTIFACT_DIR: ${{ steps.paths.outputs.directory }}
@@ -48,11 +58,19 @@ jobs:
           REQUIRE_MATCH: ${{ inputs.require_match }}
           AFFECTED_FROM: ${{ inputs.affected_from }}
           AFFECTED_TO: ${{ inputs.affected_to }}
+          REPO_BASE: ${{ inputs.repo_base }}
+          P4_SHELVED: ${{ inputs.p4_shelved }}
+          REPORT_ONLY_REFERENCES: ${{ inputs.report_only_references }}
+          UPIPE_P4_ROOT: ${{ vars.UPIPE_P4_ROOT }}
         run: |
+          $shelfReview = ![string]::IsNullOrWhiteSpace($env:P4_SHELVED)
           ./scripts/run-unity-ci.ps1 -Upipe $env:UPIPE_EXE -Unity $env:UNITY_EXE `
             -ProjectPath $env:UNITY_PROJECT_PATH -ArtifactDirectory $env:ARTIFACT_DIR `
             -AffectedFrom $env:AFFECTED_FROM -AffectedTo $env:AFFECTED_TO `
-            -RequireMatch:($env:REQUIRE_MATCH -eq 'true') -Build:($env:BUILD_PLAYER -eq 'true')
+            -RepoBase $env:REPO_BASE -P4Shelved $env:P4_SHELVED `
+            -ReportOnlyReferences:($env:REPORT_ONLY_REFERENCES -eq 'true') `
+            -RequireMatch:(!$shelfReview -and $env:REQUIRE_MATCH -eq 'true') `
+            -Build:(!$shelfReview -and $env:BUILD_PLAYER -eq 'true')
           exit $LASTEXITCODE
       - name: Archive Unity reports
         if: ${{ always() && steps.paths.outputs.directory != '' }}

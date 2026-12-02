@@ -22,3 +22,11 @@ pwsh -File ./scripts/run-unity-ci.ps1 -Upipe 'C:/Tools/upipe.exe' `
 ```
 
 每次使用新的 `ArtifactDirectory`。脚本在 `reports/` 内保留 `run.json` 阶段状态与退出码、`test.json`、可用的 `nunit.xml`、`build.json`（含 BuildReport 或失败详情）及各阶段的 Editor 和 stderr 日志。编译或启动阶段出错、超时等情况下，尚未生成的 NUnit XML 或 BuildReport 不会补造。脚本返回首个失败阶段的原退出码。模板即使在该步骤失败时也会上传已生成的报告，保留 14 天。Player 文件位于同次执行目录的 `player/`，可按需增加单独的上传步骤。
+
+## 变更体检
+
+添加 `repo_base`（脚本参数 `-RepoBase`）可在启动 Editor 前运行 `repo-check` 和 `asset-impact`。Git PR 评审可在模板中选择可信的目标分支，并提供与当前 checkout 对应的基线提交。体检、影响报告和默认选测使用同一对解析后的提交。进入 Unity 测试前，脚本确认 HEAD 未变化，且没有未提交的项目文件变更。启用体检时省略 `affected_from` 和 `affected_to`，也可用脚本的 `-TestFilter` 指定测试。
+
+两份报告分别写入 `reports/repo-check.json` 和 `reports/asset-impact.json`，并保留对应 stderr 日志。脚本默认以新增错误和新增失效引用阻断，历史问题仍可在报告中查询。`-RepoFailOn warning` 也阻断体检告警。`report_only_references`（`-ReportOnlyReferences`）只报告新增失效引用。引用扫描不完整时 `run.json` 的 `assetImpact.state` 标为 `incomplete` 并返回 `20`，原始报告列出跳过的资产。
+
+P4 评审设置 `repo_base` 为已提交 CL，并提供 `p4_shelved`（`-P4Shelved`）。配置项目的 `UPIPE_P4_ROOT`，在 Runner 环境提供 `UPIPE_P4_OPS`、`P4PORT`、`P4USER`、`P4CLIENT` 及已有 P4 登录状态。两份报告的搁置摘要须一致。P4 模式只读取 depot，跳过 Unity 测试与构建。Git 也可用 `-ReviewOnly` 只生成评审报告。

@@ -25,6 +25,7 @@ type file struct {
 
 type Version struct {
 	Identity
+	shelf *P4ShelfIdentity
 	files map[string]file
 	read  func(context.Context, []file, func(file, []byte) error) error
 }

@@ -36,6 +36,7 @@ type AssetImpactResult struct {
 	Changes        []AssetChange    `json:"changes"`
 	Affected       []AffectedAsset  `json:"affected"`
 	NewlyInvalid   []ReferenceUse   `json:"newlyInvalidReferences"`
+	Shelf          *P4ShelfIdentity `json:"shelf,omitempty"`
 }
 
 func Impact(ctx context.Context, before, after *Version, under string) (AssetImpactResult, error) {
@@ -52,7 +53,7 @@ func Impact(ctx context.Context, before, after *Version, under string) (AssetImp
 
 func impactWithInventory(ctx context.Context, before, after *Version, under string, old, current assetInventory) (AssetImpactResult, error) {
 	result := AssetImpactResult{
-		From: before.Identity, To: after.Identity, Under: under,
+		From: before.Identity, To: after.Identity, Under: under, Shelf: after.shelf,
 		Changes: []AssetChange{}, Affected: []AffectedAsset{}, NewlyInvalid: []ReferenceUse{},
 	}
 	oldScan, err := before.scanAllReferences(ctx, old.index, under)
