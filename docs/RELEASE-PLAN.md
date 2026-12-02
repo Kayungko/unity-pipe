@@ -78,6 +78,7 @@
 | v0.1.62 | Windows Runner 模板接入 Git 变更和 P4 搁置体检、引用影响报告和 CI 阈值。 | 隔离 Unity 2022.3.23f1 和 P4 验证历史问题、净增失效引用、扫描不完整、阻断时仍留档。Git 通过后按同一对提交选测并归档 NUnit XML，P4 只读评审。 |
 | v0.1.63 | URP 14 独立 Prefab 预览，先做 3D，再做 UGUI。 | 隔离 Windows IL2CPP Player 验证嵌套 Prefab、材质、相机、遮罩、缺失依赖和进程回收。 |
 | v0.1.64 | `preview-batch` 批量截图和视觉回归，输出差异图及 JSON 汇总。 | Windows IL2CPP Preview Player 验证 Prefab 重复截图稳定、场景替换前后基准、可调阈值、尺寸变化、缺失依赖和单项超时后的完整汇总。 |
+| v0.2.0-rc.1 | 稳定现有 CLI、离线仓库检查和 Windows Unity 工作流，准备本地候选包。 | GitHub Actions 在 Windows、macOS 和 Linux 构建、静态检查并测试 CLI，覆盖含中文与空格的项目路径、JSON 单信封和退出码。Windows 用隔离 Unity 2022.3.23f1 验证 Git 基线选测、NUnit、IL2CPP 构建与启动、失败后的恢复和进程回收，并复验 P4 搁置评审。候选记录验收证据和包的 SHA256。 |
 | 暂缓 | GPU 计数器和耗时分析。 | 恢复前先确认目标开发 Player 能稳定采到 GPU 数据，再检验单位以及零值和缺测的区分。 |
 
 ### Scene Preview 可行性记录
@@ -90,3 +91,4 @@ Unity 2022.3.23f1 的隔离实验采用 AssetBundle。Windows x64 IL2CPP Develop
 
 - 新增读操作沿用退出码 `0`、`2`、`20`、`21`。报告里有问题时，读取成功仍返回 `0`。其他命令继续遵守现有退出码契约。
 - 候选版记录源码提交、验收工程版本、测试结果及包的 SHA256。发布后回下载全部附件，逐个核对候选包与发布文件。
+- GitHub 上的 `vX.Y.Z-rc.N` 草稿须标记为预发布。发布流程按当前 `main` 的准确提交核对 CI、草稿目标和验收附件，发布后的候选版保留预发布标志，Latest 仍由稳定版使用。

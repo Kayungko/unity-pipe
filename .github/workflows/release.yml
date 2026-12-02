@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Draft release tag (vX.Y.Z)
+        description: Draft release tag (vX.Y.Z or vX.Y.Z-rc.N)
         required: true
         type: string
       windows_sha256:
@@ -40,18 +40,25 @@ jobs:
           persist-credentials: false
 
       - name: Verify main, CI and the unpublished draft
+        id: verify
         shell: bash
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF" == "refs/heads/main" ]]
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.(0|[1-9][0-9]*))?$ ]]
           [[ "$WINDOWS_SHA" =~ ^[[:xdigit:]]{64}$ && "$UPM_SHA" =~ ^[[:xdigit:]]{64}$ ]]
-          gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --event push --status completed --json conclusion \
-            | jq -e 'any(.[]; .conclusion == "success")'
-          gh release view "$TAG" --json isDraft,tagName,targetCommitish \
-            | jq -e --arg sha "$GITHUB_SHA" --arg tag "$TAG" '.isDraft and .tagName == $tag and .targetCommitish == $sha'
+          prerelease=false
+          if [[ "$TAG" == *-rc.* ]]; then
+            prerelease=true
+          fi
+          gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --event push --json status,conclusion,headSha \
+            | jq -e --arg sha "$GITHUB_SHA" 'any(.[]; .headSha == $sha and .status == "completed" and .conclusion == "success")'
+          gh release view "$TAG" --json isDraft,isPrerelease,tagName,targetCommitish \
+            | jq -e --arg sha "$GITHUB_SHA" --arg tag "$TAG" --argjson prerelease "$prerelease" \
+              '.isDraft and .isPrerelease == $prerelease and .tagName == $tag and .targetCommitish == $sha'
           gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" \
             | jq -e --arg ref "refs/tags/$TAG" 'all(.[]; .ref != $ref)'
+          printf 'prerelease=%s\n' "$prerelease" >> "$GITHUB_OUTPUT"
 
       - name: Download and verify staged files
         shell: bash
@@ -65,9 +72,19 @@ jobs:
 
       - name: Publish and verify the public download
         shell: bash
+        env:
+          PRERELEASE: ${{ steps.verify.outputs.prerelease }}
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --draft=false --latest
+          if [[ "$PRERELEASE" == "true" ]]; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          else
+            [[ "$PRERELEASE" == "false" ]]
+            gh release edit "$TAG" --draft=false --latest
+          fi
+          gh release view "$TAG" --json isDraft,isPrerelease,tagName \
+            | jq -e --arg tag "$TAG" --argjson prerelease "$PRERELEASE" \
+              '.isDraft == false and .isPrerelease == $prerelease and .tagName == $tag'
           tag_commit=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)
           [[ "$tag_commit" == "$GITHUB_SHA" ]]
           mkdir -p "$RUNNER_TEMP/published"
