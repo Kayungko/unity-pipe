@@ -36,6 +36,7 @@ func All() []SubCommand {
 		CommandHelp(),
 		ExecCommand(),
 		RunCommand(),
+		WatchCommand(),
 		EvalCommand(),
 		EvalFileCommand(),
 		RecompileCommand(),

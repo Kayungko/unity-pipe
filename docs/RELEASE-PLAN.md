@@ -2,6 +2,8 @@
 
 ## 已发布基线
 
+**v0.2.0**（2026-12-02，`5ebfa71`）已发布。Windows CLI 和 UPM 在隔离 Unity 2022.3.23f1 工程完成回装、EditMode 测试、IL2CPP 开发版启动和超时恢复，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.0)
+
 **v0.1.34**（2026-11-27，`c3084cc`）已发布。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.1.34)
 
 - `asset-check` 检查缺失、无效或孤立的 `.meta`、重复 GUID，以及文本 Prefab、Scene 中无法解析的引用。结果包含资产、节点、组件和字段。
@@ -79,6 +81,9 @@
 | v0.1.63 | URP 14 独立 Prefab 预览，先做 3D，再做 UGUI。 | 隔离 Windows IL2CPP Player 验证嵌套 Prefab、材质、相机、遮罩、缺失依赖和进程回收。 |
 | v0.1.64 | `preview-batch` 批量截图和视觉回归，输出差异图及 JSON 汇总。 | Windows IL2CPP Preview Player 验证 Prefab 重复截图稳定、场景替换前后基准、可调阈值、尺寸变化、缺失依赖和单项超时后的完整汇总。 |
 | v0.2.0-rc.1 | 稳定现有 CLI、离线仓库检查和 Windows Unity 工作流，准备本地候选包。 | GitHub Actions 在 Windows、macOS 和 Linux 构建、静态检查并测试 CLI，覆盖含中文与空格的项目路径、JSON 单信封和退出码。Windows 用隔离 Unity 2022.3.23f1 验证 Git 基线选测、NUnit、IL2CPP 构建与启动、失败后的恢复和进程回收，并复验 P4 搁置评审。候选记录验收证据和包的 SHA256。 |
+| v0.2.1 | `watch test` 监听项目脚本及编译配置。保存稳定后由临时 Editor 导入和编译，按名称过滤器跑测试，每轮输出日志和 NUnit XML。文件监听只读取项目目录。 | 用没有版本管理的隔离 Unity 2022.3.23f1 工程验证连续保存合并为一轮、编译失败后继续监听、保存修复后测试通过、取消回收 Editor。验证 `--json` 单信封和现有退出码。 |
+| v0.2.2 | 衔接构建与启动验证，按命名配置构建、启动对应 Player、记录就绪状态、截图和日志。 | Windows IL2CPP 开发 Player 实测启动场景、截图及日志归档。 |
+| v0.2.3 | 按 UGUI 节点局部截图，输出可离线查看的前后图和差异报告。 | 隔离 Built-in 和 URP 工程验证节点定位、遮罩、截图和报告迁移。 |
 | 暂缓 | GPU 计数器和耗时分析。 | 恢复前先确认目标开发 Player 能稳定采到 GPU 数据，再检验单位以及零值和缺测的区分。 |
 
 ### Scene Preview 可行性记录

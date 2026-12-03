@@ -222,7 +222,16 @@ func batchContextError(err error, stage string) *protocol.UpipeError {
 	return protocol.ErrJobCancelled("temporary Editor run cancelled during " + stage)
 }
 
-func runBatchEditor(rt *Runtime, unity, logPath string, command SubCommand, args []string) (data any, err error) {
+func runBatchEditor(rt *Runtime, unity, logPath string, command SubCommand, args []string) (any, error) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runBatchEditorContext(ctx, rt, unity, logPath, command, args)
+}
+
+func runBatchEditorContext(parent context.Context, rt *Runtime, unity, logPath string, command SubCommand, args []string) (data any, err error) {
+	if err := parent.Err(); err != nil {
+		return nil, batchContextError(err, "startup")
+	}
 	if d, err := rt.Client.Source(); err == nil && d.Pid > 0 && processAlive(d.Pid) {
 		return nil, protocol.ErrBusy("this project already has a running Editor", nil)
 	}
@@ -249,13 +258,11 @@ func runBatchEditor(rt *Runtime, unity, logPath string, command SubCommand, args
 		data = out
 	}()
 
-	signalled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	budget := rt.Opts.Timeout
 	if budget <= 0 {
 		budget = options.DefaultTimeout
 	}
-	ctx, cancel := context.WithTimeout(signalled, budget)
+	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 	editor, err = startBatchEditor(unity, rt.ProjectPath, file)
 	if err != nil {

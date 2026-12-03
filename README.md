@@ -79,6 +79,19 @@ upipe run --unity "D:/Unity/Editor/Unity.exe" --project-path "D:/CI/Project" --t
 
 Windows Runner 可使用 [GitHub Actions 模板](examples/ci/unity-windows.yml) 和 [PowerShell 脚本](scripts/run-unity-ci.ps1) 执行测试、可选 Player 构建和结果留档。见 [Windows Runner CI 用法](docs/CI-WINDOWS.md)。
 
+### 保存后自动跑测试
+
+在已安装 Pipeline 适配包、当前没有打开 Editor 的工程里，运行监听命令：
+
+```powershell
+upipe watch test --unity "C:\Unity\2022.3.23f1\Editor\Unity.exe" --project-path "D:\Projects\MyGame" --filter MyTests --output-dir "D:\Results\watch" --json
+```
+
+- 监听 `Assets` 和嵌入式 `Packages` 中的 `.cs`、`.asmdef`、`.asmref`、`.rsp`，以及包的 `manifest.json`、`package.json`。启动时先记录基线，从第一次保存开始跑测试。
+- `--debounce` 默认 `750ms`，连续保存合并为一轮。每轮用独立的 batchmode Editor 导入、编译并按名称过滤器执行测试。`--mode` 默认 `editor`，也支持 `playmode` 和 `all`。一次实际运行使用一份 `--timeout` 预算。
+- `--output-dir` 使用尚未创建的目录。子目录 `round-001`、`round-002` 各自保存 `result.json` 和 `editor.log`。测试完成时同时写入 `nunit.xml`。编译或测试失败会记录本轮退出码，并等待下一次保存。
+- 进度写入 stderr。`--json` 在命令退出时输出一个信封。Ctrl+C 返回 `22`，收回本次启动的 Editor。
+
 ### 本地 Scene Preview
 
 在 Windows x64 上可为使用 Built-in Render Pipeline 的 Unity 工程预览带有 3D Renderer 或 Canvas 的 Prefab。先准备一个空场景作为预览宿主，再按顺序运行以下命令。
@@ -422,6 +435,7 @@ P4 的 `--shelved` 将指定搁置变更叠加到显式提交基线 `--base` 上
 | `eval "<code>"` / `eval-file <path>` | C# 求值，支持 `await` 和 `--dry-run`。用 `--job` 提交可取消的后台任务 |
 | `recompile [--no-wait]` | 触发编译并轮询 `recompile_status` 至终态 |
 | `test [--mode] [--filter] [--no-wait]` | `run_tests` 异步 + `test_status` 轮询 |
+| `watch test --filter NAME --output-dir DIR` | 保存脚本后自动编译和执行过滤后的测试，每轮归档 NUnit 和日志 |
 | `audit [--no-wait]` | Project Auditor 扫描 + 轮询 |
 | `job <id>` / `job-cancel <id>` / `progress` | 分离式 job 模式与进度 |
 | `pkg-status` / `pkg-install [--prune]` | 适配包版本查询 / diff 计划安装（P4 只读目标拒绝；`removed`=不在 tgz 里的残留文件，默认只报告不删，`--prune` 才实际删除） |
