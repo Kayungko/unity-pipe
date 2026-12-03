@@ -150,6 +150,8 @@ func requiresLiveUnity(sc SubCommand) bool {
 
 func requiredCLIFlag(command, flag string) bool {
 	switch command {
+	case "open":
+		return flag == "project-path"
 	case "run":
 		return flag == "project-path" || flag == "unity"
 	case "watch":

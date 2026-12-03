@@ -125,7 +125,12 @@ type batchEditor struct {
 	process *os.Process
 	done    chan struct{}
 	state   *os.ProcessState
-	close   func() error
+	editorScope
+}
+
+type editorScope struct {
+	close  func() error
+	detach func() error
 }
 
 func startBatchEditor(unity, project, logFile string) (*batchEditor, error) {
@@ -139,11 +144,11 @@ func startBatchEditor(unity, project, logFile string) (*batchEditor, error) {
 }
 
 func startScopedUnityProcess(cmd *exec.Cmd) (*batchEditor, error) {
-	closeScope, err := startScopedEditor(cmd)
+	scope, err := startScopedEditor(cmd)
 	if err != nil {
 		return nil, err
 	}
-	editor := &batchEditor{process: cmd.Process, done: make(chan struct{}), close: closeScope}
+	editor := &batchEditor{process: cmd.Process, done: make(chan struct{}), editorScope: scope}
 	go func() {
 		_ = cmd.Wait()
 		editor.state = cmd.ProcessState
@@ -244,6 +249,14 @@ func runBatchEditorContext(parent context.Context, rt *Runtime, unity, logPath s
 	if err := parent.Err(); err != nil {
 		return nil, batchContextError(err, "startup")
 	}
+	unlock, busy, err := tryEditorLaunchLock(rt.ProjectPath)
+	if err != nil {
+		return nil, batchErr("EditorStartupFailed", "could not lock Editor launch: "+err.Error())
+	}
+	if busy {
+		return nil, protocol.ErrBusy("this project already has an Editor launch or temporary Editor run in progress", nil)
+	}
+	defer unlock()
 	if d, err := rt.Client.Source(); err == nil && d.Pid > 0 && processAlive(d.Pid) {
 		return nil, protocol.ErrBusy("this project already has a running Editor", nil)
 	}

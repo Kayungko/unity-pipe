@@ -256,7 +256,7 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 	}
 	cmd := exec.Command(executable, playerArgs...)
 	cmd.Dir = staging
-	closeScope, err := startScopedEditor(cmd)
+	scope, err := startScopedEditor(cmd)
 	if err != nil {
 		return failed("could not start the preview Player: " + err.Error())
 	}
@@ -265,11 +265,11 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 	go func() { done <- cmd.Wait() }()
 	select {
 	case err = <-done:
-		if closeErr := closeScope(); closeErr != nil {
+		if closeErr := scope.close(); closeErr != nil {
 			return failed("could not release the preview Player process scope: " + closeErr.Error())
 		}
 	case <-ctx.Done():
-		if closeErr := closeScope(); closeErr != nil {
+		if closeErr := scope.close(); closeErr != nil {
 			_ = cmd.Process.Kill()
 		}
 		select {

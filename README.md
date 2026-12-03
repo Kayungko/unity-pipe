@@ -97,6 +97,16 @@ Windows x64 首版使用 Pipeline `0.6.0-2022.31`。输出目录保存 `editor.l
 
 先进入引导场景的工程可加 `--wait-for-scene Assets/Scenes/Main.unity --settle-frames 5`。Player 等目标场景成为活动场景并连续保持指定帧数，再截取主相机画面。只指定 `--settle-frames` 时，从首个已加载的活动场景开始计帧，切换活动场景时重新计数。回传的 `frame.sceneReadyFrame` 记录本次连续计帧的起点。等待使用同一份 `--player-timeout` 预算，耗尽时保留日志并返回 `21`。这些选项需要 Pipeline `0.6.0-2022.33`。
 
+### 启动常驻 Editor
+
+```powershell
+upipe open --unity "D:/Unity/2022.3.23f1/Editor/Unity.exe" --project-path "D:/Projects/MyGame" --timeout 4m --json
+upipe commands --project-path "D:/Projects/MyGame" --full --json
+upipe exec editor_quit --project-path "D:/Projects/MyGame" --json
+```
+
+`open` 等 Pipeline 就绪后返回 `editorPid` 和 `reused`。已有实例可以直接用 `open --project-path <工程路径>` 复用。新启动的 Editor 使用 `-batchmode -nographics` 在后台运行，适用于编译、测试和资产操作。可用 `--log-file` 指定新启动时的日志，也可使用默认日志路径。需要 Game View 画面时使用已有的图形 Editor。
+
 ### 保存后自动跑测试
 
 在已安装 Pipeline 适配包、当前没有打开 Editor 的工程里，运行监听命令：
