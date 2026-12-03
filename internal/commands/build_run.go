@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -24,23 +25,30 @@ const (
 )
 
 type buildRunResult struct {
-	Stage          string         `json:"stage"`
-	Config         string         `json:"config"`
-	OutputDir      string         `json:"outputDirectory"`
-	Build          any            `json:"build,omitempty"`
-	PlayerPath     string         `json:"playerPath,omitempty"`
-	PlayerLog      string         `json:"playerLog,omitempty"`
-	PlayerPID      int            `json:"playerPid,omitempty"`
-	PlayerExitCode *int           `json:"playerExitCode,omitempty"`
-	Screenshot     string         `json:"screenshot,omitempty"`
-	Frame          *buildRunFrame `json:"frame,omitempty"`
+	Stage          string             `json:"stage"`
+	Config         string             `json:"config"`
+	OutputDir      string             `json:"outputDirectory"`
+	Build          any                `json:"build,omitempty"`
+	PlayerPath     string             `json:"playerPath,omitempty"`
+	PlayerLog      string             `json:"playerLog,omitempty"`
+	PlayerPID      int                `json:"playerPid,omitempty"`
+	PlayerExitCode *int               `json:"playerExitCode,omitempty"`
+	Screenshot     string             `json:"screenshot,omitempty"`
+	Frame          *buildRunFrame     `json:"frame,omitempty"`
+	Readiness      *buildRunReadiness `json:"readiness,omitempty"`
+}
+
+type buildRunReadiness struct {
+	WaitForScene string `json:"waitForScene,omitempty"`
+	SettleFrames int    `json:"settleFrames,omitempty"`
 }
 
 type buildRunFrame struct {
-	Scene  string `json:"scene"`
-	Frame  int    `json:"frame"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	Scene           string `json:"scene"`
+	Frame           int    `json:"frame"`
+	Width           int    `json:"width"`
+	Height          int    `json:"height"`
+	SceneReadyFrame *int   `json:"sceneReadyFrame,omitempty"`
 }
 
 func BuildRunCommand() SubCommand {
@@ -53,6 +61,8 @@ func BuildRunCommand() SubCommand {
 			config := flags.String("config", "", "Windows Development build in .upipe/builds.json")
 			output := flags.String("output-dir", "", "new directory for Editor and Player logs and the startup screenshot")
 			playerTimeout := flags.Duration("player-timeout", time.Minute, "budget for Player launch, screenshot and exit")
+			waitForScene := flags.String("wait-for-scene", "", "wait for this Unity scene asset path to become active")
+			settleFrames := flags.Int("settle-frames", 0, "additional frames the scene must remain active before capture")
 			attachShared(flags, rt.Opts)
 			rest, err := parseArgs(flags, argv)
 			if err != nil {
@@ -66,6 +76,10 @@ func BuildRunCommand() SubCommand {
 			}
 			if *playerTimeout <= 0 || rt.Opts.Timeout < 0 {
 				return nil, usageErr("build-run: --player-timeout must be positive and --timeout must be non-negative")
+			}
+			readiness := buildRunReadiness{WaitForScene: *waitForScene, SettleFrames: *settleFrames}
+			if err := readiness.validate(); err != nil {
+				return nil, usageErr("build-run: " + err.Error())
 			}
 			if _, err := os.Stat(filepath.Join(rt.ProjectPath, "ProjectSettings", "ProjectVersion.txt")); err != nil {
 				return nil, usageErr("build-run: --project-path must contain a Unity project")
@@ -87,9 +101,26 @@ func BuildRunCommand() SubCommand {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			result := buildRunResult{Stage: "build", Config: *config, OutputDir: directory}
+			if readiness != (buildRunReadiness{}) {
+				result.Readiness = &readiness
+			}
 			return runBuiltPlayer(ctx, rt, *unity, build, result, *playerTimeout)
 		},
 	}
+}
+
+func (r buildRunReadiness) validate() error {
+	if r.SettleFrames < 0 || r.SettleFrames > 1<<31-1 {
+		return fmt.Errorf("--settle-frames must be between 0 and 2147483647")
+	}
+	if r.WaitForScene != "" {
+		scene := r.WaitForScene
+		if !(strings.HasPrefix(scene, "Assets/") || strings.HasPrefix(scene, "Packages/")) ||
+			path.Clean(scene) != scene || strings.ContainsAny(scene, "\\:\x00\r\n") || !strings.EqualFold(path.Ext(scene), ".unity") {
+			return fmt.Errorf("--wait-for-scene requires a project-relative Unity scene path such as Assets/Scenes/Main.unity")
+		}
+	}
+	return nil
 }
 
 func validateBuildRunConfig(build namedBuild) error {
@@ -171,9 +202,17 @@ func captureBuiltPlayer(parent context.Context, result *buildRunResult, budget t
 	if ctx.Err() != nil {
 		return buildRunPlayerContextError(ctx.Err())
 	}
-	cmd := exec.Command(result.PlayerPath, "-batchmode", "-force-d3d11", "-logFile", log,
+	args := []string{"-batchmode", "-force-d3d11", "-logFile", log,
 		"-screen-width", strconv.Itoa(buildRunWidth), "-screen-height", strconv.Itoa(buildRunHeight), "-screen-fullscreen", "0",
-		"-upipe-build-run", result.OutputDir)
+		"-upipe-build-run", result.OutputDir}
+	if result.Readiness != nil {
+		options, err := json.Marshal(result.Readiness)
+		if err != nil {
+			return protocol.ErrProtocol("build-run: could not encode Player readiness options")
+		}
+		args = append(args, "-upipe-build-run-readiness", string(options))
+	}
+	cmd := exec.Command(result.PlayerPath, args...)
 	cmd.Dir = result.OutputDir
 	player, err := startScopedUnityProcess(cmd)
 	if err != nil {
@@ -203,7 +242,7 @@ func captureBuiltPlayer(parent context.Context, result *buildRunResult, budget t
 	if result.PlayerExitCode == nil || *result.PlayerExitCode != 0 {
 		return batchErr("PlayerFailed", "built Player exited with an error; see the Player log")
 	}
-	frame, err := readBuildRunFrame(result.OutputDir)
+	frame, err := readBuildRunFrame(result.OutputDir, result.Readiness)
 	if err != nil {
 		return batchErr("PlayerCaptureFailed", err.Error())
 	}
@@ -222,7 +261,7 @@ func buildRunPlayerContextError(err error) error {
 	return protocol.ErrJobCancelled("built Player startup capture cancelled")
 }
 
-func readBuildRunFrame(directory string) (buildRunFrame, error) {
+func readBuildRunFrame(directory string, readiness *buildRunReadiness) (buildRunFrame, error) {
 	var frame buildRunFrame
 	data, err := os.ReadFile(filepath.Join(directory, "player-result.json"))
 	if err != nil {
@@ -230,6 +269,16 @@ func readBuildRunFrame(directory string) (buildRunFrame, error) {
 	}
 	if err := json.Unmarshal(data, &frame); err != nil || frame.Scene == "" || frame.Width != buildRunWidth || frame.Height != buildRunHeight {
 		return frame, fmt.Errorf("Player returned an invalid startup frame receipt")
+	}
+	if readiness != nil {
+		if frame.SceneReadyFrame == nil {
+			return frame, fmt.Errorf("Player did not report scene readiness; rebuild with the compatible Pipeline package")
+		}
+		if *frame.SceneReadyFrame < 0 || frame.Frame < *frame.SceneReadyFrame ||
+			frame.Frame-*frame.SceneReadyFrame < readiness.SettleFrames ||
+			(readiness.WaitForScene != "" && !strings.EqualFold(readiness.WaitForScene, frame.Scene)) {
+			return frame, fmt.Errorf("Player captured a frame before reaching the requested scene readiness")
+		}
 	}
 	f, err := os.Open(filepath.Join(directory, "frame.png"))
 	if err != nil {

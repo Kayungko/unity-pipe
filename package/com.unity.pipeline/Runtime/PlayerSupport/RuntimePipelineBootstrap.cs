@@ -70,12 +70,25 @@ namespace Unity.Pipeline
         }
 #if !UNITY_EDITOR && DEVELOPMENT_BUILD && UNITY_STANDALONE_WIN
         [Serializable]
-        private sealed class FrameResult
+        private class FrameResult
         {
             public string scene;
             public int frame;
             public int width;
             public int height;
+        }
+
+        [Serializable]
+        private sealed class ReadyFrameResult : FrameResult
+        {
+            public int sceneReadyFrame;
+        }
+
+        [Serializable]
+        private sealed class CaptureReadiness
+        {
+            public string waitForScene;
+            public int settleFrames;
         }
 
         private static void StartBuildRunCapture(RuntimePipelineDriver driver)
@@ -91,6 +104,24 @@ namespace Unity.Pipeline
                 return;
             }
 
+            CaptureReadiness readiness = null;
+            var readinessIndex = Array.IndexOf(args, "-upipe-build-run-readiness", index + 2);
+            if (readinessIndex >= 0)
+            {
+                try
+                {
+                    readiness = JsonUtility.FromJson<CaptureReadiness>(args[readinessIndex + 1]);
+                    if (readiness == null || readiness.settleFrames < 0)
+                        throw new ArgumentException("Invalid startup capture readiness options.");
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogException(exception);
+                    Application.Quit(1);
+                    return;
+                }
+            }
+
             Application.runInBackground = true;
             Debug.Log("Pipeline build-run starting up the scene camera capture.");
             if (driver == null)
@@ -98,14 +129,44 @@ namespace Unity.Pipeline
                 var host = new GameObject("Pipeline Startup Capture") { hideFlags = HideFlags.DontSave };
                 driver = host.AddComponent<RuntimePipelineDriver>();
             }
-            driver.StartCoroutine(Capture(args[index + 1]));
+            driver.StartCoroutine(Capture(args[index + 1], readiness));
         }
 
-        private static IEnumerator Capture(string directory)
+        private static IEnumerator Capture(string directory, CaptureReadiness readiness)
         {
             // A batch Player can update its scene without presenting a frame.
             // Render its startup camera into a texture after Start has run.
             yield return null;
+
+            var sceneReadyFrame = -1;
+            if (readiness != null)
+            {
+                var targetScene = string.IsNullOrEmpty(readiness.waitForScene) ? "the active scene" : readiness.waitForScene;
+                Debug.Log($"Pipeline build-run waiting for {targetScene} and {readiness.settleFrames} additional frames.");
+                var previousHandle = 0;
+                while (true)
+                {
+                    var active = SceneManager.GetActiveScene();
+                    if (!active.IsValid() || !active.isLoaded ||
+                        (!string.IsNullOrEmpty(readiness.waitForScene) &&
+                         !string.Equals(active.path, readiness.waitForScene, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        sceneReadyFrame = -1;
+                    }
+                    else
+                    {
+                        var frame = Time.frameCount;
+                        if (sceneReadyFrame < 0 || previousHandle != active.handle)
+                        {
+                            sceneReadyFrame = frame;
+                            previousHandle = active.handle;
+                        }
+                        if (frame - sceneReadyFrame >= readiness.settleFrames)
+                            break;
+                    }
+                    yield return null;
+                }
+            }
 
             Texture2D image = null;
             RenderTexture target = null;
@@ -129,13 +190,13 @@ namespace Unity.Pipeline
                 image = new Texture2D(width, height, TextureFormat.RGB24, false);
                 image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 var scene = SceneManager.GetActiveScene();
-                var result = new FrameResult
-                {
-                    scene = string.IsNullOrEmpty(scene.path) ? scene.name : scene.path,
-                    frame = Time.frameCount,
-                    width = image.width,
-                    height = image.height
-                };
+                FrameResult result = readiness == null
+                    ? new FrameResult()
+                    : new ReadyFrameResult { sceneReadyFrame = sceneReadyFrame };
+                result.scene = string.IsNullOrEmpty(scene.path) ? scene.name : scene.path;
+                result.frame = Time.frameCount;
+                result.width = image.width;
+                result.height = image.height;
                 File.WriteAllBytes(Path.Combine(directory, "frame.png"), image.EncodeToPNG());
                 File.WriteAllText(Path.Combine(directory, "player-result.json"), JsonUtility.ToJson(result));
                 Debug.Log($"Pipeline build-run captured frame {result.frame} in {result.scene}.");

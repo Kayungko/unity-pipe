@@ -89,6 +89,8 @@ upipe build-run --unity "C:\Unity\2022.3.23f1\Editor\Unity.exe" --project-path "
 
 Windows x64 首版使用 Pipeline `0.6.0-2022.31`。输出目录保存 `editor.log`、`player.log`、启动场景 `MainCamera` 的 `frame.png`（640×480）和 `player-result.json`。这张图覆盖主相机渲染内容。Player 截图后自动退出，JSON 回传场景、帧号及本次构建结果。构建预算使用 `--timeout`，Player 启动、截图和退出使用 `--player-timeout`。
 
+先进入引导场景的工程可加 `--wait-for-scene Assets/Scenes/Main.unity --settle-frames 5`。Player 等目标场景成为活动场景并连续保持指定帧数，再截取主相机画面。只指定 `--settle-frames` 时，从首个已加载的活动场景开始计帧，切换活动场景时重新计数。回传的 `frame.sceneReadyFrame` 记录本次连续计帧的起点。等待使用同一份 `--player-timeout` 预算，耗尽时保留日志并返回 `21`。这些选项需要 Pipeline `0.6.0-2022.33`。
+
 ### 保存后自动跑测试
 
 在已安装 Pipeline 适配包、当前没有打开 Editor 的工程里，运行监听命令：
