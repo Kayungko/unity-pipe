@@ -1,22 +1,14 @@
 ---
 name: unity-pipeline
-description: Drive a running Unity Editor or development Player from the command line via the unity-pipeline package — install the package, keep the editor ticking while unfocused, run the edit→recompile→run_tests loop, evaluate C#, and hot-reload files at runtime. Use when an agent needs to control a live Unity instance, automate Unity tests, recompile scripts headlessly, or apply runtime hot reloads. Also covers prefab authoring (create/instantiate/variant/edit), scene open/save/create with dirty-state guards, serialized-asset writes (materials, components, import settings), asset search, screenshots/capture for verification, builds, baking, audits, and detached long-running jobs. 中文触发：Unity 自动化、改 prefab、改场景、烘焙、跑测试、Unity 编辑器控制、序列化资产写入。Uses the self-maintained `upipe` CLI (github.com/Kayungko/unity-pipe, direct HTTP to the pipeline server); does NOT require Unity's closed-source unity CLI binary.
+description: Use upipe to control the Unity Editor or a development Player, edit and verify serialized assets, run tests and builds, capture startup screenshots and visual reports, and inspect asset revisions. Covers live Pipeline commands and local CLI workflows, including headless Windows automation and runtime hot reload. 中文触发：Unity 自动化、改 Prefab、改场景、序列化资产、烘焙、编译测试、构建、截图验收、热重载。Uses the self-maintained Unity Pipeline at github.com/Kayungko/unity-pipe.
 ---
 
 # Unity Pipeline (agent control)
 
-Invoke commands with `upipe <subcommand>` (thin client over the pipeline
-HTTP API inside the editor; zero third-party deps, single static binary).
-Run `upipe commands` to list what an instance exposes. Two servers exist:
-**Editor** (auto-starts with the editor, `17800-17849` on Windows and `7800-7849` elsewhere) and **Runtime**
-(`7900-7949`, only in a dev Player build).
+- **Local CLI workflows** are listed by `upipe --help` and `upipe <subcommand> --help`. Check `upipe version --json` first. A CLI on PATH can be older than the project's Pipeline package and lack local commands.
+- **Connected Editor or development Player commands** are discovered with `upipe commands --full --query <name> --project-path <project> --json` or with `--player-path <player-directory>`. Use the returned argument and effect schema to call `upipe exec`. Query by keyword when the name is unknown. Command availability depends on the target package and optional Unity packages.
 
-**Finding the right command**: `upipe commands --query <keyword>` returns a
-compact name/description/tags index; `upipe commands --full --query <name>`
-returns the full parameter schema in one round-trip — prefer that over
-compact→full two-step. Deeper docs live in the package's
-`Documentation~/commands/*.md` (16 category files), reachable in a source
-checkout or under `Library/PackageCache` in an installed project.
+Use `upipe pkg-status --project-path <project> --json` to check the installed package independently of the CLI version. The Editor normally starts its server automatically (Windows `17800-17849`, elsewhere `7800-7849`). The development Player server uses `7900-7949` by default. Use instance discovery and explicit paths to choose the target. Command-specific guidance is under the package's `Documentation~/commands/`.
 
 ## 0. Exit codes (branch on these, never parse stderr)
 
@@ -106,6 +98,18 @@ A filter matching zero tests is reported as `{"status":"completed","message":"fi
 > **Known caveat:** when any selected test *fails*, the server may surface an
 > opaque summary. Re-run a narrower `--filter`, or inspect the editor's Test
 > Runner / logs for per-test detail.
+
+## 2.5 Batchmode, Player evidence, and offline review
+
+| Task | Entry point and evidence |
+| --- | --- |
+| Run once without a running Editor | `upipe run --unity <Unity.exe> --project-path <project> --json -- test --filter <name> --nunit <xml>`. Use `exec`, `build`, or `preview-pack` after the separator for those workflows. |
+| Rerun tests on save | `upipe watch test --unity <Unity.exe> --project-path <project> --filter <name> --output-dir <new-directory> --json`. Inspect per-round JSON, logs, and NUnit when the tests ran. Stop the watcher and its temporary Editor when the task ends. |
+| Build, launch and capture a later scene | `upipe build-run --unity <Unity.exe> --project-path <project> --config <name> --output-dir <new-directory> --wait-for-scene Assets/Scenes/Main.unity --settle-frames 8 --json`. Use CLI v0.2.4 and UPM `0.6.0-2022.33` for the wait flags. The configuration in `.upipe/builds.json` must target Windows x64 Development. Read `frame.scene`, `frame.sceneReadyFrame`, `frame.frame`, and the saved logs. `--player-timeout` covers launch, wait, capture and exit. |
+| Review rendered asset changes | Pack the asset with `upipe run --unity <Unity.exe> --project-path <project> -- preview-pack …` and use a compatible dedicated preview Player. `preview --component image --crop-to-node` crops scene replacement images. `preview-batch --config <manifest> --output-dir <new-directory> --html --json` writes an offline report. Set `cropToNode: true` on Image cases. Keep the entire output directory when sharing. Node crop requires UPM `0.6.0-2022.32` or later and a Player rebuilt with it. |
+| Inspect a revision without Unity open | Discover the local `asset-*` and `repo-check` commands with `--help`. Match the command's documented Git or P4 inputs and use `--json` to read the findings. |
+
+See the [unity-pipe README](https://github.com/Kayungko/unity-pipe#readme) for build configurations and preview manifests. Keep Unity acceptance in a disposable project and preserve evidence outside it before cleaning up its Editor, Player and Hub entries.
 
 ## 3. Runtime hot reload
 
