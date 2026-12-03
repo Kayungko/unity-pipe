@@ -31,6 +31,7 @@ type previewBatchCase struct {
 	BeforeBaseline   string `json:"beforeBaseline,omitempty"`
 	Node             string `json:"node,omitempty"`
 	Component        string `json:"component,omitempty"`
+	CropToNode       bool   `json:"cropToNode,omitempty"`
 	Width            int    `json:"width,omitempty"`
 	Height           int    `json:"height,omitempty"`
 	MaterialSlot     int    `json:"materialSlot,omitempty"`
@@ -40,6 +41,7 @@ type previewBatchCase struct {
 
 type previewBatchReport struct {
 	ReportPath string                   `json:"reportPath"`
+	HTMLPath   string                   `json:"htmlReportPath,omitempty"`
 	ExitCode   int                      `json:"exitCode"`
 	Cases      []previewBatchCaseReport `json:"cases"`
 }
@@ -51,6 +53,7 @@ type previewBatchCaseReport struct {
 	Message     string             `json:"message,omitempty"`
 	Preview     *previewResult     `json:"preview,omitempty"`
 	Comparisons []previewImageDiff `json:"comparisons"`
+	Change      *previewImageDiff  `json:"replacementDiff,omitempty"`
 }
 
 var previewCaseID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
@@ -63,6 +66,7 @@ func PreviewBatchCommand() SubCommand {
 			fs := newFlagSet("upipe preview-batch")
 			config := fs.String("config", "", "JSON file defining a preview Player and its cases")
 			output := fs.String("output-dir", "", "new directory for images, diffs, logs and report.json")
+			html := fs.Bool("html", false, "write an offline HTML report with before, after and difference images")
 			attachShared(fs, rt.Opts)
 			rest, err := parseArgs(fs, args)
 			if err != nil {
@@ -88,7 +92,7 @@ func PreviewBatchCommand() SubCommand {
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return runPreviewBatch(ctx, spec, directory, rt.Opts.Timeout)
+			return runPreviewBatch(ctx, spec, directory, rt.Opts.Timeout, *html)
 		},
 	}
 }
@@ -170,6 +174,9 @@ func (item previewBatchCase) validate() error {
 	if item.Node != "" && !validPreviewNode(item.Node) {
 		return fmt.Errorf("node must be an absolute scene hierarchy path")
 	}
+	if item.CropToNode && item.Component != "image" {
+		return fmt.Errorf("cropToNode requires component image")
+	}
 	if item.MaterialSlot < 0 || (item.Node == "" && (item.MaterialSlot != 0 || item.BeforeBaseline != "")) ||
 		(item.Component != "" && (item.Component != "image" || item.Node == "" || item.MaterialSlot != 0)) {
 		return fmt.Errorf("materialSlot and beforeBaseline require a scene replacement, and component image takes no material slot")
@@ -181,7 +188,7 @@ func (item previewBatchCase) validate() error {
 	return nil
 }
 
-func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory string, budget time.Duration) (any, error) {
+func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory string, budget time.Duration, html bool) (any, error) {
 	report := previewBatchReport{ReportPath: filepath.Join(directory, "report.json"),
 		Cases: make([]previewBatchCaseReport, len(spec.Cases))}
 	for i, item := range spec.Cases {
@@ -192,7 +199,7 @@ func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory str
 			break
 		}
 		row := &report.Cases[i]
-		err := runPreviewBatchCase(ctx, spec.PlayerExe, filepath.Join(directory, item.ID), budget, item, row)
+		err := runPreviewBatchCase(ctx, spec.PlayerExe, filepath.Join(directory, item.ID), budget, item, row, html)
 		code := 0
 		if err != nil {
 			result := protocol.AsUpipeError(err)
@@ -209,6 +216,14 @@ func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory str
 	if ctx.Err() != nil {
 		report.ExitCode = protocol.ExitJobCancelled
 	}
+	var htmlErr error
+	if html {
+		report.HTMLPath = filepath.Join(directory, "report.html")
+		if htmlErr = writePreviewBatchHTML(directory, report); htmlErr != nil {
+			report.HTMLPath = ""
+			report.ExitCode = protocol.ExitInternal
+		}
+	}
 	data, err := json.MarshalIndent(report, "", "  ")
 	if err == nil {
 		file, openErr := os.OpenFile(report.ReportPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
@@ -218,7 +233,7 @@ func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory str
 			err = errors.Join(writeErr, file.Close())
 		}
 	}
-	if err != nil {
+	if err = errors.Join(err, htmlErr); err != nil {
 		report.ExitCode = protocol.ExitInternal
 		return nil, &protocol.UpipeError{Code: report.ExitCode, Kind: "PreviewBatchReportFailed", Message: err.Error(), Data: report}
 	}
@@ -235,12 +250,12 @@ func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory str
 	return report, nil
 }
 
-func runPreviewBatchCase(ctx context.Context, executable, directory string, budget time.Duration, item previewBatchCase, row *previewBatchCaseReport) error {
+func runPreviewBatchCase(ctx context.Context, executable, directory string, budget time.Duration, item previewBatchCase, row *previewBatchCaseReport, html bool) error {
 	if err := os.Mkdir(directory, 0755); err != nil {
 		return err
 	}
 	image := filepath.Join(directory, "preview.png")
-	replacement := previewReplacement{Node: item.Node, MaterialSlot: item.MaterialSlot, Image: item.Component == "image"}
+	replacement := previewReplacement{Node: item.Node, MaterialSlot: item.MaterialSlot, Image: item.Component == "image", CropToNode: item.CropToNode}
 	if item.Node != "" {
 		replacement.BeforePath = filepath.Join(directory, "before.png")
 	}
@@ -249,6 +264,15 @@ func runPreviewBatchCase(ctx context.Context, executable, directory string, budg
 	row.Preview = &capture
 	if err != nil {
 		return err
+	}
+	if html && capture.BeforeImagePath != "" {
+		change, err := comparePreviewImages(ctx, capture.ImagePath, capture.BeforeImagePath,
+			filepath.Join(directory, "replacement-diff.png"), item.ChannelTolerance, 0)
+		if err != nil {
+			return batchErr("PreviewComparisonFailed", err.Error())
+		}
+		change.Image = "replacement"
+		row.Change = &change
 	}
 
 	targets := []struct{ image, actual, baseline string }{

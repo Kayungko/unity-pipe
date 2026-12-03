@@ -54,7 +54,7 @@ func TestPreviewBatchPreflightAndCancellationReport(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = runPreviewBatch(ctx, spec, out, 0)
+	_, err = runPreviewBatch(ctx, spec, out, 0, false)
 	if ue := protocol.AsUpipeError(err); ue == nil || ue.Code != protocol.ExitJobCancelled {
 		t.Fatalf("expected cancelled batch, got %v", err)
 	}

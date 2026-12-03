@@ -144,6 +144,10 @@ URP 14 也支持独立 Prefab 预览，包括 3D 网格、Screen Space Overlay�
 
 ### 批量截图与视觉回归
 
+UGUI Image 替换可用 `preview --component image --crop-to-node` 输出节点局部图。批量配置在对应 case 中加 `"cropToNode": true`。替换前后使用同一个屏幕矩形，图中保留实际渲染的遮罩和背景。JSON 的 `preview.crop` 记录全图左上角坐标及裁切尺寸。裁切需要用 UPM `0.6.0-2022.32` 重建的预览 Player。
+
+给 `preview-batch` 加 `--html` 会输出 `report.html`。它包含替换前后图、替换差异图、基线比较结果和 Player 日志链接。替换差异用于查看变更，基线比较仍使用原阈值和退出码。把整个输出目录一起移动或解压，即可离线查看。
+
 指定一个已构建的 Windows 预览 Player，以及一组用该 Player 捕获的 Prefab 或场景替换。相对路径按配置文件所在目录解析。每项输出独立的截图和 Player 日志。
 
 ```json

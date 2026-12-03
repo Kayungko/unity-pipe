@@ -8,10 +8,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
-
-// A preview-only host can have no scene reference to this assembly. Let UnityLinker
-// process its runtime initialization callback even when Pipeline networking is disabled.
-[assembly: UnityEngine.Scripting.AlwaysLinkAssembly]
 #endif
 
 namespace Unity.Pipeline.Preview
@@ -101,6 +97,15 @@ namespace Unity.Pipeline.Preview
             public string camera;
         }
 
+        [Serializable]
+        private sealed class ImageCrop
+        {
+            public int x;
+            public int y;
+            public int width;
+            public int height;
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Initialize()
         {
@@ -120,10 +125,11 @@ namespace Unity.Pipeline.Preview
             if (node != null && !int.TryParse(args[index + 6], out slot))
                 slot = -1;
             var image = args.Length > index + 7 && args[index + 7] == "image";
-            _ = Run(args[index + 1], args[index + 2], width, height, node, slot, image);
+            var crop = image && args.Length > index + 8 && args[index + 8] == "crop";
+            _ = Run(args[index + 1], args[index + 2], width, height, node, slot, image, crop);
         }
 
-        private static async Task Run(string directory, string output, int width, int height, string node, int slot, bool image)
+        private static async Task Run(string directory, string output, int width, int height, string node, int slot, bool image, bool crop)
         {
             var pipeline = GraphicsSettings.currentRenderPipeline;
             var urp = pipeline != null &&
@@ -162,7 +168,7 @@ namespace Unity.Pipeline.Preview
                 var root = await LoadBundle(directory, package.bundle, bundles);
                 if (node != null)
                 {
-                    await RenderReplacement(host, root, package, node, slot, output, (ReplacementResult)result, image);
+                    await RenderReplacement(host, root, package, node, slot, output, (ReplacementResult)result, image, crop);
                 }
                 else
                 {
@@ -292,7 +298,7 @@ namespace Unity.Pipeline.Preview
         }
 
         private static async Task RenderReplacement(Scene host, AssetBundle bundle, PreviewPackage package, string node,
-            int slot, string output, ReplacementResult result, bool image)
+            int slot, string output, ReplacementResult result, bool image, bool crop)
         {
             result.renderMode = "sceneReplacement";
             result.node = node;
@@ -308,7 +314,7 @@ namespace Unity.Pipeline.Preview
             if (image)
             {
                 result.stage = "replacement";
-                await RenderImageReplacement(host, target, bundle, package, output, result);
+                await RenderImageReplacement(host, target, bundle, package, output, result, crop);
                 return;
             }
             var urp = result as UrpReplacementResult;
@@ -438,7 +444,7 @@ namespace Unity.Pipeline.Preview
         }
 
         private static async Task RenderImageReplacement(Scene host, GameObject target, AssetBundle bundle,
-            PreviewPackage package, string output, ReplacementResult result)
+            PreviewPackage package, string output, ReplacementResult result, bool crop)
         {
             var imageType = PreviewPackage.FindImageType();
             if (imageType == null)
@@ -452,6 +458,9 @@ namespace Unity.Pipeline.Preview
             var camera = ResolveImageCamera(host, canvas, result is UrpReplacementResult);
             if (result is UrpReplacementResult urp)
                 urp.camera = camera.name;
+            Func<RectInt> pixelRegion = null;
+            if (crop)
+                pixelRegion = () => ImagePixelBounds((RectTransform)target.transform, canvas, camera, result.width, result.height);
 
             result.component = "Image";
             if (package.replacementKind == "sprite")
@@ -465,7 +474,7 @@ namespace Unity.Pipeline.Preview
                 result.beforeAsset = original != null ? original.name : null;
                 result.afterAsset = replacement.name;
                 CaptureImageReplacement(host, camera, output, result,
-                    () => property.SetValue(image, replacement), () => property.SetValue(image, restore));
+                    () => property.SetValue(image, replacement), () => property.SetValue(image, restore), pixelRegion);
             }
             else if (package.replacementKind == "material")
             {
@@ -476,7 +485,7 @@ namespace Unity.Pipeline.Preview
                 result.afterAsset = replacement.name;
                 // Let UGUI derive the stencil material from Image.material on each rebuild.
                 CaptureImageReplacement(host, camera, output, result,
-                    () => property.SetValue(image, replacement), () => property.SetValue(image, original));
+                    () => property.SetValue(image, replacement), () => property.SetValue(image, original), pixelRegion);
             }
             else
             {
@@ -485,7 +494,7 @@ namespace Unity.Pipeline.Preview
         }
 
         private static void CaptureImageReplacement(Scene host, Camera camera, string output, ReplacementResult result,
-            Action replace, Action restore)
+            Action replace, Action restore, Func<RectInt> pixelRegion)
         {
             var overlays = UnityEngine.Object.FindObjectsOfType<Canvas>()
                 .Where(canvas => canvas.isActiveAndEnabled && canvas.isRootCanvas && canvas.gameObject.scene == host &&
@@ -516,7 +525,7 @@ namespace Unity.Pipeline.Preview
                     overlay.canvas.planeDistance = overlayCamera.nearClipPlane +
                         Mathf.Min(0.01f, (overlayCamera.farClipPlane - overlayCamera.nearClipPlane) * 0.5f);
                 }
-                CaptureReplacement(camera, output, result, replace, restore, refreshCanvases: urp);
+                CaptureReplacement(camera, output, result, replace, restore, refreshCanvases: urp, pixelRegion: pixelRegion);
             }
             finally
             {
@@ -533,6 +542,38 @@ namespace Unity.Pipeline.Preview
                     overlay.canvas.planeDistance = overlay.planeDistance;
                 }
             }
+        }
+
+        private static RectInt ImagePixelBounds(RectTransform image, Canvas canvas, Camera hostCamera, int width, int height)
+        {
+            var corners = new Vector3[4];
+            image.GetWorldCorners(corners);
+            // For a World Space Canvas, worldCamera handles UI events. The host camera renders it.
+            var camera = canvas.renderMode == RenderMode.ScreenSpaceCamera ? canvas.worldCamera : hostCamera;
+            var viewport = camera.rect;
+            var min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+            var max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+            foreach (var corner in corners)
+            {
+                var point = corner;
+                if (canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+                {
+                    point = camera.WorldToViewportPoint(corner);
+                    if (point.z <= 0)
+                        throw new InvalidOperationException("The UGUI Image crosses the back of its render camera");
+                    point.x = (viewport.x + point.x * viewport.width) * width;
+                    point.y = (viewport.y + point.y * viewport.height) * height;
+                }
+                min = Vector2.Min(min, point);
+                max = Vector2.Max(max, point);
+            }
+            var x = Mathf.Clamp(Mathf.FloorToInt(min.x), 0, width);
+            var y = Mathf.Clamp(Mathf.FloorToInt(min.y), 0, height);
+            var right = Mathf.Clamp(Mathf.CeilToInt(max.x), 0, width);
+            var top = Mathf.Clamp(Mathf.CeilToInt(max.y), 0, height);
+            if (right <= x || top <= y)
+                throw new InvalidOperationException("The UGUI Image has no pixels within the rendered frame");
+            return new RectInt(x, y, right - x, top - y);
         }
 
         private static int FindUnusedLayer(string failure)
@@ -567,18 +608,27 @@ namespace Unity.Pipeline.Preview
         }
 
         private static void CaptureReplacement(Camera camera, string output, ReplacementResult result, Action replace, Action restore,
-            bool refreshCanvases = false)
+            bool refreshCanvases = false, Func<RectInt> pixelRegion = null)
         {
             result.stage = "render";
             result.beforeFrame = Time.frameCount;
             var urp = result is UrpReplacementResult;
-            var before = Capture(camera, result.width, result.height, urp, refreshCanvases);
+            var crop = default(RectInt);
+            Func<RectInt> beforeRegion = null;
+            Func<RectInt> afterRegion = null;
+            if (pixelRegion != null)
+            {
+                // Both renders use the same rectangle from the original layout.
+                beforeRegion = () => crop = pixelRegion();
+                afterRegion = () => crop;
+            }
+            var before = Capture(camera, result.width, result.height, urp, refreshCanvases, beforeRegion);
             byte[] after;
             try
             {
                 replace();
                 result.afterFrame = Time.frameCount;
-                after = Capture(camera, result.width, result.height, urp, refreshCanvases);
+                after = Capture(camera, result.width, result.height, urp, refreshCanvases, afterRegion);
             }
             finally
             {
@@ -586,6 +636,11 @@ namespace Unity.Pipeline.Preview
             }
             File.WriteAllBytes(Path.Combine(output, "before.png"), before);
             File.WriteAllBytes(Path.Combine(output, "preview.png"), after);
+            if (pixelRegion != null)
+            {
+                var receipt = new ImageCrop { x = crop.x, y = result.height - crop.yMax, width = crop.width, height = crop.height };
+                File.WriteAllText(Path.Combine(output, "crop.json"), JsonUtility.ToJson(receipt));
+            }
         }
 
         private static GameObject CreateRoot(string name, Scene scene, int layer = PreviewLayer)
@@ -666,12 +721,13 @@ namespace Unity.Pipeline.Preview
             return count;
         }
 
-        private static byte[] Capture(Camera camera, int width, int height, bool urp = false, bool refreshCanvases = false)
+        private static byte[] Capture(Camera camera, int width, int height, bool urp = false, bool refreshCanvases = false,
+            Func<RectInt> pixelRegion = null)
         {
             var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
             var previous = RenderTexture.active;
             var previousTarget = camera.targetTexture;
-            var pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
+            Texture2D pixels = null;
             try
             {
                 if (!urp || refreshCanvases)
@@ -699,15 +755,42 @@ namespace Unity.Pipeline.Preview
                 else
                     camera.Render();
                 RenderTexture.active = target;
+                var region = pixelRegion?.Invoke();
+                pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
                 pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-                return ImageConversion.EncodeToPNG(pixels);
+                return region.HasValue ? EncodeCrop(pixels, region.Value) : ImageConversion.EncodeToPNG(pixels);
             }
             finally
             {
                 camera.targetTexture = previousTarget;
                 RenderTexture.active = previous;
                 RenderTexture.ReleaseTemporary(target);
-                UnityEngine.Object.Destroy(pixels);
+                if (pixels != null)
+                    UnityEngine.Object.Destroy(pixels);
+            }
+        }
+
+        private static byte[] EncodeCrop(Texture2D source, RectInt region)
+        {
+            // A RenderTexture subrect can use a different origin on Direct3D.
+            // Crop the CPU texture so both outputs use the same pixel layout.
+            const int bytesPerPixel = 3; // RGB24
+            var cropped = new Texture2D(region.width, region.height, TextureFormat.RGB24, false);
+            try
+            {
+                var sourcePixels = source.GetRawTextureData<byte>();
+                var croppedPixels = cropped.GetRawTextureData<byte>();
+                var rowBytes = region.width * bytesPerPixel;
+                var sourceStride = source.width * bytesPerPixel;
+                var start = region.y * sourceStride + region.x * bytesPerPixel;
+                for (var row = 0; row < region.height; row++)
+                    Unity.Collections.NativeArray<byte>.Copy(sourcePixels, start + row * sourceStride,
+                        croppedPixels, row * rowBytes, rowBytes);
+                return ImageConversion.EncodeToPNG(cropped);
+            }
+            finally
+            {
+                UnityEngine.Object.Destroy(cropped);
             }
         }
 

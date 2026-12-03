@@ -60,6 +60,14 @@ type previewReplacement struct {
 	BeforePath   string
 	MaterialSlot int
 	Image        bool
+	CropToNode   bool
+}
+
+type previewCrop struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }
 
 type previewResult struct {
@@ -69,6 +77,7 @@ type previewResult struct {
 	PlayerExitCode  *int            `json:"playerExitCode,omitempty"`
 	ImagePath       string          `json:"imagePath,omitempty"`
 	BeforeImagePath string          `json:"beforeImagePath,omitempty"`
+	Crop            *previewCrop    `json:"crop,omitempty"`
 	Result          json.RawMessage `json:"result,omitempty"`
 }
 
@@ -85,6 +94,7 @@ func PreviewCommand() SubCommand {
 			before := fs.String("before-path", "", "new PNG path for the scene before replacement")
 			slot := fs.Int("material-slot", 0, "zero-based Renderer material slot")
 			component := fs.String("component", "", "use image to target a UGUI Image")
+			cropToNode := fs.Bool("crop-to-node", false, "crop both replacement images to the UGUI Image bounds")
 			width := fs.Int("width", 768, "PNG width in pixels (64–4096)")
 			height := fs.Int("height", 768, "PNG height in pixels (64–4096)")
 			log := fs.String("log-file", "", "new Player log path (default: <output-path>.player.log)")
@@ -107,7 +117,10 @@ func PreviewCommand() SubCommand {
 			if *component != "" && (*component != "image" || *node == "" || *slot != 0) {
 				return nil, usageErr("preview: --component image requires --node and does not use a material slot")
 			}
-			replacement := previewReplacement{Node: *node, BeforePath: *before, MaterialSlot: *slot, Image: *component == "image"}
+			if *cropToNode && *component != "image" {
+				return nil, usageErr("preview: --crop-to-node requires --component image")
+			}
+			replacement := previewReplacement{Node: *node, BeforePath: *before, MaterialSlot: *slot, Image: *component == "image", CropToNode: *cropToNode}
 			return renderPreview(*executable, *bundle, *image, *log, *width, *height, rt.Opts.Timeout, replacement)
 		},
 	}
@@ -235,6 +248,9 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 		playerArgs = append(playerArgs, replacement.Node, strconv.Itoa(replacement.MaterialSlot))
 		if replacement.Image {
 			playerArgs = append(playerArgs, "image")
+			if replacement.CropToNode {
+				playerArgs = append(playerArgs, "crop")
+			}
 		}
 	}
 	cmd := exec.Command(executable, playerArgs...)
@@ -298,12 +314,21 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 		return failed("preview result differs from the requested replacement; rebuild the preview Player")
 	}
 	out.Stage = "output"
-	pixels, err := readPreviewPNG(staging, "preview.png", width, height)
+	pngWidth, pngHeight := width, height
+	if replacement.CropToNode {
+		crop, err := readPreviewCrop(staging, width, height)
+		if err != nil {
+			return failed(err.Error())
+		}
+		out.Crop = &crop
+		pngWidth, pngHeight = crop.Width, crop.Height
+	}
+	pixels, err := readPreviewPNG(staging, "preview.png", pngWidth, pngHeight)
 	if err != nil {
 		return failed(err.Error())
 	}
 	if replacement.Node != "" {
-		before, err := readPreviewPNG(staging, "before.png", width, height)
+		before, err := readPreviewPNG(staging, "before.png", pngWidth, pngHeight)
 		if err != nil {
 			return failed(err.Error())
 		}
@@ -319,6 +344,19 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 	}
 	out.ImagePath, out.BeforeImagePath, out.Stage = image, replacement.BeforePath, "completed"
 	return out, nil
+}
+
+func readPreviewCrop(directory string, width, height int) (previewCrop, error) {
+	data, err := os.ReadFile(filepath.Join(directory, "crop.json"))
+	if err != nil {
+		return previewCrop{}, fmt.Errorf("preview Player did not report a UGUI crop; rebuild the preview Player")
+	}
+	var crop previewCrop
+	if json.Unmarshal(data, &crop) != nil || crop.X < 0 || crop.Y < 0 || crop.Width < 1 || crop.Height < 1 ||
+		crop.X > width-crop.Width || crop.Y > height-crop.Height {
+		return previewCrop{}, fmt.Errorf("preview Player reported a crop outside the rendered frame")
+	}
+	return crop, nil
 }
 
 func readPreviewPNG(staging, name string, width, height int) ([]byte, error) {

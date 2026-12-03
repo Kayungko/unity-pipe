@@ -85,7 +85,7 @@
 | v0.2.0-rc.1 | 稳定现有 CLI、离线仓库检查和 Windows Unity 工作流，准备本地候选包。 | GitHub Actions 在 Windows、macOS 和 Linux 构建、静态检查并测试 CLI，覆盖含中文与空格的项目路径、JSON 单信封和退出码。Windows 用隔离 Unity 2022.3.23f1 验证 Git 基线选测、NUnit、IL2CPP 构建与启动、失败后的恢复和进程回收，并复验 P4 搁置评审。候选记录验收证据和包的 SHA256。 |
 | v0.2.1 | `watch test` 监听项目脚本及编译配置。保存稳定后由临时 Editor 导入和编译，按名称过滤器跑测试，每轮输出日志和 NUnit XML。文件监听只读取项目目录。 | 用没有版本管理的隔离 Unity 2022.3.23f1 工程验证连续保存合并为一轮、编译失败后继续监听、保存修复后测试通过、取消回收 Editor。验证 `--json` 单信封和现有退出码。 |
 | v0.2.2 | `build-run` 按命名配置构建 Windows Development Player，启动该次构建产物，渲染启动场景主相机并归档 PNG、Editor 和 Player 日志。 | 隔离 Unity 2022.3.23f1 实际构建并启动 Windows IL2CPP 开发 Player，核对启动场景、PNG 和两份日志，检查进程已退出。 |
-| v0.2.3 | 按 UGUI 节点局部截图，输出可离线查看的前后图和差异报告。 | 隔离 Built-in 和 URP 工程验证节点定位、遮罩、截图和报告迁移。 |
+| v0.2.3 | `preview` 和 `preview-batch` 可按 UGUI Image 节点裁切替换前后图，批量入口可生成离线 HTML 报告。 | 隔离 Unity 2022.3.23f1 Built-in 和 URP Player 验证节点定位、遮罩、局部 PNG 与全图的像素一致性。移动整个输出目录后核对 HTML 图片和日志链接。 |
 | 暂缓 | GPU 计数器和耗时分析。 | 恢复前先确认目标开发 Player 能稳定采到 GPU 数据，再检验单位以及零值和缺测的区分。 |
 
 ### Scene Preview 可行性记录
