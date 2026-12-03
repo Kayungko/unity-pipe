@@ -1,0 +1,141 @@
+diff --git a/com.unity.pipeline/Runtime/PlayerSupport/RuntimePipelineBootstrap.cs b/com.unity.pipeline/Runtime/PlayerSupport/RuntimePipelineBootstrap.cs
+index b680235..6666db3 100644
+--- a/com.unity.pipeline/Runtime/PlayerSupport/RuntimePipelineBootstrap.cs
++++ b/com.unity.pipeline/Runtime/PlayerSupport/RuntimePipelineBootstrap.cs
+@@ -1,6 +1,15 @@
+ using System.Collections.Generic;
+ using Unity.Pipeline.Config;
+ using UnityEngine;
++#if !UNITY_EDITOR && DEVELOPMENT_BUILD && UNITY_STANDALONE_WIN
++using System;
++using System.Collections;
++using System.IO;
++using UnityEngine.SceneManagement;
++
++// Even a scene with no Pipeline components can be launched by build-run.
++[assembly: UnityEngine.Scripting.AlwaysLinkAssembly]
++#endif
+
+ namespace Unity.Pipeline
+ {
+@@ -16,7 +25,11 @@ namespace Unity.Pipeline
+         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+         static void RuntimeBootstrap()
+         {
++#if !UNITY_EDITOR && DEVELOPMENT_BUILD && UNITY_STANDALONE_WIN
++            StartBuildRunCapture(Bootstrap());
++#else
+             Bootstrap();
++#endif
+         }
+
+         /// <summary>
+@@ -55,5 +68,95 @@ namespace Unity.Pipeline
+             Instance = driver;
+             return driver;
+         }
++#if !UNITY_EDITOR && DEVELOPMENT_BUILD && UNITY_STANDALONE_WIN
++        [Serializable]
++        private sealed class FrameResult
++        {
++            public string scene;
++            public int frame;
++            public int width;
++            public int height;
++        }
++
++        private static void StartBuildRunCapture(RuntimePipelineDriver driver)
++        {
++            var args = Environment.GetCommandLineArgs();
++            var index = Array.IndexOf(args, "-upipe-build-run");
++            if (index < 0)
++                return;
++            if (index + 1 == args.Length)
++            {
++                Debug.LogError("Pipeline build-run requires an output directory.");
++                Application.Quit(1);
++                return;
++            }
++
++            Application.runInBackground = true;
++            Debug.Log("Pipeline build-run starting up the scene camera capture.");
++            if (driver == null)
++            {
++                var host = new GameObject("Pipeline Startup Capture") { hideFlags = HideFlags.DontSave };
++                driver = host.AddComponent<RuntimePipelineDriver>();
++            }
++            driver.StartCoroutine(Capture(args[index + 1]));
++        }
++
++        private static IEnumerator Capture(string directory)
++        {
++            // A batch Player can update its scene without presenting a frame.
++            // Render its startup camera into a texture after Start has run.
++            yield return null;
++
++            Texture2D image = null;
++            RenderTexture target = null;
++            var previousActive = RenderTexture.active;
++            Camera camera = null;
++            RenderTexture previousTarget = null;
++            var exit = 1;
++            try
++            {
++                camera = Camera.main;
++                if (camera == null)
++                    throw new InvalidOperationException("Pipeline build-run needs a camera tagged MainCamera.");
++
++                const int width = 640;
++                const int height = 480;
++                previousTarget = camera.targetTexture;
++                target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
++                camera.targetTexture = target;
++                camera.Render();
++                RenderTexture.active = target;
++                image = new Texture2D(width, height, TextureFormat.RGB24, false);
++                image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
++                var scene = SceneManager.GetActiveScene();
++                var result = new FrameResult
++                {
++                    scene = string.IsNullOrEmpty(scene.path) ? scene.name : scene.path,
++                    frame = Time.frameCount,
++                    width = image.width,
++                    height = image.height
++                };
++                File.WriteAllBytes(Path.Combine(directory, "frame.png"), image.EncodeToPNG());
++                File.WriteAllText(Path.Combine(directory, "player-result.json"), JsonUtility.ToJson(result));
++                Debug.Log($"Pipeline build-run captured frame {result.frame} in {result.scene}.");
++                exit = 0;
++            }
++            catch (Exception exception)
++            {
++                Debug.LogException(exception);
++            }
++            finally
++            {
++                if (camera != null)
++                    camera.targetTexture = previousTarget;
++                RenderTexture.active = previousActive;
++                if (target != null)
++                    RenderTexture.ReleaseTemporary(target);
++                if (image != null)
++                    UnityEngine.Object.Destroy(image);
++                Application.Quit(exit);
++            }
++        }
++#endif
+     }
+ }
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 3622bd8..85e28ac 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.30",
++  "version": "0.6.0-2022.31",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

@@ -127,6 +127,10 @@ func startBatchEditor(unity, project, logFile string) (*batchEditor, error) {
 	}
 	cmd := exec.Command(executable, "-batchmode", "-nographics", "-projectPath", project, "-logFile", logFile)
 	cmd.Dir = project
+	return startScopedUnityProcess(cmd)
+}
+
+func startScopedUnityProcess(cmd *exec.Cmd) (*batchEditor, error) {
 	closeScope, err := startScopedEditor(cmd)
 	if err != nil {
 		return nil, err

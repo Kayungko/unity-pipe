@@ -79,6 +79,16 @@ upipe run --unity "D:/Unity/Editor/Unity.exe" --project-path "D:/CI/Project" --t
 
 Windows Runner 可使用 [GitHub Actions 模板](examples/ci/unity-windows.yml) 和 [PowerShell 脚本](scripts/run-unity-ci.ps1) 执行测试、可选 Player 构建和结果留档。见 [Windows Runner CI 用法](docs/CI-WINDOWS.md)。
 
+### 构建后启动并截图
+
+`build-run` 读取工程的 `.upipe/builds.json`，用临时 Editor 构建，等 Editor 退出后启动该次构建产物。配置使用 `StandaloneWindows64`、`Development` 和 `.exe` 输出路径。
+
+```powershell
+upipe build-run --unity "C:\Unity\2022.3.23f1\Editor\Unity.exe" --project-path "D:\Projects\MyGame" --config qa --output-dir "D:\Results\qa-run" --json
+```
+
+Windows x64 首版使用 Pipeline `0.6.0-2022.31`。输出目录保存 `editor.log`、`player.log`、启动场景 `MainCamera` 的 `frame.png`（640×480）和 `player-result.json`。这张图覆盖主相机渲染内容。Player 截图后自动退出，JSON 回传场景、帧号及本次构建结果。构建预算使用 `--timeout`，Player 启动、截图和退出使用 `--player-timeout`。
+
 ### 保存后自动跑测试
 
 在已安装 Pipeline 适配包、当前没有打开 Editor 的工程里，运行监听命令：
@@ -431,6 +441,7 @@ P4 的 `--shelved` 将指定搁置变更叠加到显式提交基线 `--base` 上
 | `help <name>` | 精确显示当前 Editor 或开发 Player 中一条命令的参数、默认值以及副作用。支持 `--json` |
 | `commands --group-by tag` / `help --group <tag> [name]` | 按 tag 浏览或在指定 tag 子树中查找精确命令。也可用 `--group-by package` 按程序集分组 |
 | `build [--dry-run|--confirm] [--no-wait]` | 校验目标、场景和输出路径，或构建 Player 并等待对应的 BuildReport |
+| `build-run --config NAME --output-dir DIR` | 构建并启动 Windows 开发 Player，留存启动场景主相机截图和两份日志 |
 | `dialog` | 从 Editor 读取已识别的模态对话框，主线程被阻塞时也可查询 |
 | `eval "<code>"` / `eval-file <path>` | C# 求值，支持 `await` 和 `--dry-run`。用 `--job` 提交可取消的后台任务 |
 | `recompile [--no-wait]` | 触发编译并轮询 `recompile_status` 至终态 |

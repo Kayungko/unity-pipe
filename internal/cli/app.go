@@ -91,7 +91,7 @@ func Main(argv []string) int {
 			return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: "--player-path is supported with status, commands, exec, help, job, and job-cancel"}, &subOpts)
 		}
 	}
-	if (sub.Name == "run" || sub.Name == "watch") && subOpts.ProjectPath == "" {
+	if (sub.Name == "run" || sub.Name == "watch" || sub.Name == "build-run") && subOpts.ProjectPath == "" {
 		return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: sub.Name + ": --project-path is required"}, &subOpts)
 	}
 	if !sub.NoRuntime {
