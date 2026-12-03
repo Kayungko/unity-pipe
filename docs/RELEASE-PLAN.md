@@ -87,6 +87,7 @@
 | v0.2.2 | `build-run` 按命名配置构建 Windows Development Player，启动该次构建产物，渲染启动场景主相机并归档 PNG、Editor 和 Player 日志。 | 隔离 Unity 2022.3.23f1 实际构建并启动 Windows IL2CPP 开发 Player，核对启动场景、PNG 和两份日志，检查进程已退出。 |
 | v0.2.3 | `preview` 和 `preview-batch` 可按 UGUI Image 节点裁切替换前后图，批量入口可生成离线 HTML 报告。 | 隔离 Unity 2022.3.23f1 Built-in 和 URP Player 验证节点定位、遮罩、局部 PNG 与全图的像素一致性。移动整个输出目录后核对 HTML 图片和日志链接。 |
 | v0.2.4 | `build-run` 支持等待指定活动场景并在该场景连续活动指定帧数后截图。 | 隔离 Unity 2022.3.23f1 Windows IL2CPP Player 验证异步切场景、等待后的画面、目标未激活时的超时及进程回收，回归默认启动截图与 `--json` 退出码。 |
+| v0.2.5 | 提供本地 CLI 的 JSON 命令清单，并随 CLI 分发同版本的 Pipeline Skill，支持查看和定向安装。 | 在无 Editor、无仓库的目录运行发布版 CLI，按清单构造 `build-run`、`watch test` 和 `preview-batch` 调用，核对类型、默认值和子命令。定向安装到隔离目录并验证 Skill 版本、文件哈希和已有技能。回归 Unity 2022.3.23f1 的实例发现、`--json` 和现有退出码。 |
 | 暂缓 | GPU 计数器和耗时分析。 | 恢复前先确认目标开发 Player 能稳定采到 GPU 数据，再检验单位以及零值和缺测的区分。 |
 
 ### Scene Preview 可行性记录

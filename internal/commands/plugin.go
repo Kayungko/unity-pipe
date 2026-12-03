@@ -2,14 +2,17 @@ package commands
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/Kayungko/unity-pipe/harness"
 	"github.com/Kayungko/unity-pipe/internal/protocol"
 )
 
@@ -21,7 +24,7 @@ func PluginCommand() SubCommand {
 	return SubCommand{
 		Name:      "plugin",
 		Aliases:   []string{"plugin-install"},
-		Synopsis:  "install harness skills: upipe plugin install [--claude|--codex|--all] [--from <repo>] [--apply-rules [--co-use-whitelist <glob>] [--co-use-depot <depot>]] | upipe plugin uninstall [--claude|--codex] [--remove-rules] [--dry-run]",
+		Synopsis:  "install harness skills: upipe plugin install [--claude|--codex] [--skill <name>] [--from <repo>|--bundled] | upipe plugin show [--skill <name>] | upipe plugin uninstall",
 		NoRuntime: true,
 		Run: func(rt *Runtime, args []string) (any, error) {
 			// `upipe plugin uninstall ...` is the symmetric counterpart users
@@ -35,11 +38,17 @@ func PluginCommand() SubCommand {
 			if len(args) > 0 && args[0] == "uninstall" {
 				return PluginUninstallCommand().Run(rt, args[1:])
 			}
+			if len(args) > 0 && args[0] == "show" {
+				return pluginShowCommand().Run(rt, args[1:])
+			}
 
 			fs := newFlagSet("upipe plugin install")
 			claude := fs.Bool("claude", false, "install into ~/.claude/skills (AI Mana)")
 			codex := fs.Bool("codex", false, "install into ~/.codex/skills (Codex)")
-			from := fs.String("from", "", "unity-pipe repo root (default: auto-detect from cwd)")
+			from := fs.String("from", "", "source checkout (default: discover from cwd, otherwise use bundled skills)")
+			bundled := fs.Bool("bundled", false, "use the skills bundled with this CLI")
+			skill := fs.String("skill", "", "install just this named skill")
+			targetDir := fs.String("target-dir", "", "install into this skills directory instead of a client profile")
 			dryRun := fs.Bool("dry-run", false, "show the plan without writing")
 			applyRules := fs.Bool("apply-rules", false, "also append the routing rules to the global harness docs (~/.claude/CLAUDE.md / ~/.codex/AGENTS.md); idempotent, existing docs are backed up first")
 			coUseWhitelist := fs.String("co-use-whitelist", "", "co-use project path glob for --apply-rules (e.g. 'E:\\P4\\SGAME_*'); empty = pipeline-only safe default")
@@ -60,6 +69,12 @@ func PluginCommand() SubCommand {
 			if *applyRules && *upgradeRules {
 				return nil, usageErr("plugin: --apply-rules and --upgrade-rules are mutually exclusive (apply appends a missing block; upgrade replaces an existing one)")
 			}
+			if *bundled && (*from != "" || *applyRules || *upgradeRules) {
+				return nil, usageErr("plugin: --bundled cannot be combined with --from or routing rule options")
+			}
+			if *targetDir != "" && (*claude || *codex || *applyRules || *upgradeRules) {
+				return nil, usageErr("plugin: --target-dir selects the only install destination and does not modify client routing rules")
+			}
 
 			doClaude, doCodex := *claude, *codex
 			if !doClaude && !doCodex {
@@ -67,29 +82,59 @@ func PluginCommand() SubCommand {
 			}
 
 			repoRoot := *from
-			if repoRoot == "" {
+			if repoRoot == "" && !*bundled {
 				repoRoot, err = findRepoRoot()
-				if err != nil {
+				if err != nil && (*applyRules || *upgradeRules) {
 					return nil, usageErr("plugin: " + err.Error())
 				}
 			}
-			src := filepath.Join(repoRoot, "harness", "skills")
-			skills, err := listSkillDirs(src)
+			source := "bundled"
+			sourceFS := harness.Skills()
+			if repoRoot != "" {
+				source = filepath.Join(repoRoot, "harness", "skills")
+				sourceFS = os.DirFS(source)
+			}
+			skills, err := listSkillDirs(sourceFS)
 			if err != nil {
-				return nil, usageErr("plugin: " + err.Error())
+				return nil, usageErr(fmt.Sprintf("plugin: %s: %v", source, err))
+			}
+			if *skill != "" {
+				if !slices.Contains(skills, *skill) {
+					return nil, usageErr(fmt.Sprintf("plugin: unknown skill %q", *skill))
+				}
+				skills = []string{*skill}
 			}
 
 			result := map[string]any{
-				"source":  src,
+				"source":  source,
 				"skills":  skills,
 				"targets": []string{},
 				"dry_run": *dryRun,
 			}
+			if repoRoot == "" {
+				hashes := make(map[string]string, len(skills))
+				for _, name := range skills {
+					content, err := fsReadSkill(sourceFS, name)
+					if err != nil {
+						return nil, err
+					}
+					hashes[name] = fmt.Sprintf("%x", sha256.Sum256(content))
+				}
+				result["cliVersion"] = Version
+				result["commit"] = Commit
+				result["skillSHA256"] = hashes
+			}
 			var targets []string
-			if doClaude {
+			if *targetDir != "" {
+				target, err := filepath.Abs(*targetDir)
+				if err != nil {
+					return nil, usageErr("plugin: " + err.Error())
+				}
+				targets = append(targets, target)
+			} else if doClaude {
 				targets = append(targets, userHomeDir(".claude", "skills"))
 			}
-			if doCodex {
+			if *targetDir == "" && doCodex {
 				targets = append(targets, userHomeDir(".codex", "skills"))
 			}
 
@@ -103,7 +148,7 @@ func PluginCommand() SubCommand {
 			for _, target := range targets {
 				rep := installReport{Target: target, Backups: []string{}}
 				if !*dryRun {
-					backups, files, verified, ierr := installSkills(src, skills, target)
+					backups, files, verified, ierr := installSkills(sourceFS, skills, target)
 					if ierr != nil {
 						return nil, protocol.AsUpipeError(ierr)
 					}
@@ -260,7 +305,7 @@ func PluginUninstallCommand() SubCommand {
 			fs := newFlagSet("upipe plugin-uninstall")
 			claude := fs.Bool("claude", false, "uninstall from ~/.claude/skills (AI Mana)")
 			codex := fs.Bool("codex", false, "uninstall from ~/.codex/skills (Codex)")
-			from := fs.String("from", "", "unity-pipe repo root (default: auto-detect from cwd); only used to enumerate skill names")
+			from := fs.String("from", "", "checkout for skill names (default: discover from cwd, otherwise use bundled names)")
 			removeRules := fs.Bool("remove-rules", false, "also strip the managed routing-rules block from ~/.claude/CLAUDE.md / ~/.codex/AGENTS.md (backs up first)")
 			dryRun := fs.Bool("dry-run", false, "show the plan without writing")
 			attachShared(fs, rt.Opts)
@@ -282,13 +327,13 @@ func PluginUninstallCommand() SubCommand {
 
 			repoRoot := *from
 			if repoRoot == "" {
-				repoRoot, err = findRepoRoot()
-				if err != nil {
-					return nil, usageErr("plugin-uninstall: " + err.Error())
-				}
+				repoRoot, _ = findRepoRoot()
 			}
-			src := filepath.Join(repoRoot, "harness", "skills")
-			skills, err := listSkillDirs(src)
+			source := harness.Skills()
+			if repoRoot != "" {
+				source = os.DirFS(filepath.Join(repoRoot, "harness", "skills"))
+			}
+			skills, err := listSkillDirs(source)
 			if err != nil {
 				return nil, usageErr("plugin-uninstall: " + err.Error())
 			}
@@ -380,10 +425,10 @@ func findRepoRoot() (string, error) {
 	return root, nil
 }
 
-func listSkillDirs(src string) ([]string, error) {
-	entries, err := os.ReadDir(src)
+func listSkillDirs(source fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(source, ".")
 	if err != nil {
-		return nil, fmt.Errorf("harness/skills not found under the repo: %w", err)
+		return nil, fmt.Errorf("cannot read skill directories: %w", err)
 	}
 	var out []string
 	for _, e := range entries {
@@ -393,7 +438,7 @@ func listSkillDirs(src string) ([]string, error) {
 	}
 	sort.Strings(out)
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no skill directories in %s", src)
+		return nil, fmt.Errorf("no skill directories")
 	}
 	return out, nil
 }
@@ -402,58 +447,55 @@ func listSkillDirs(src string) ([]string, error) {
 // Backups land OUTSIDE the skills directory (a sibling <skills>-backup dir) —
 // harnesses scan every subdirectory of skills/, so .bak folders inside would
 // surface as duplicate skills.
-func installSkills(src string, skills []string, target string) ([]string, int, bool, error) {
+func installSkills(source fs.FS, skills []string, target string) ([]string, int, bool, error) {
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		return nil, 0, false, err
 	}
-	stamp := time.Now().Format("20060102-150405")
-	backupDir := target + "-backup"
-	var backups []string
+	staging, err := os.MkdirTemp(filepath.Dir(target), ".upipe-skill-")
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer os.RemoveAll(staging)
+
 	files := 0
 	for _, skill := range skills {
-		dst := filepath.Join(target, skill)
-		if _, err := os.Stat(dst); err == nil {
-			if err := os.MkdirAll(backupDir, 0o755); err != nil {
-				return backups, files, false, err
-			}
-			bak := filepath.Join(backupDir, fmt.Sprintf("%s-%s", skill, stamp))
-			if err := os.Rename(dst, bak); err != nil {
-				return backups, files, false, fmt.Errorf("backup %s: %w", dst, err)
-			}
-			backups = append(backups, filepath.Base(bak))
-		}
-		n, err := copyDir(filepath.Join(src, skill), dst)
+		n, err := stageSkill(source, skill, staging)
 		if err != nil {
-			return backups, files, false, err
+			return nil, 0, false, err
 		}
 		files += n
 	}
-	// Verify: hash-compare every installed file against the source.
-	verified := true
+
+	stamp := time.Now().Format("20060102-150405") + "-" + strings.TrimPrefix(filepath.Base(staging), ".upipe-skill-")
+	backupDir := target + "-backup"
+	var backups []string
 	for _, skill := range skills {
-		skerr := filepath.WalkDir(filepath.Join(src, skill), func(path string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return err
+		dst := filepath.Join(target, skill)
+		backup := ""
+		if _, err := os.Lstat(dst); err == nil {
+			if err := os.MkdirAll(backupDir, 0o755); err != nil {
+				return backups, files, false, err
 			}
-			rel, _ := filepath.Rel(src, path)
-			a, rerr := os.ReadFile(path)
-			if rerr != nil {
-				return rerr
+			backup = filepath.Join(backupDir, fmt.Sprintf("%s-%s", skill, stamp))
+			if err := os.Rename(dst, backup); err != nil {
+				return backups, files, false, fmt.Errorf("backup %s: %w", dst, err)
 			}
-			b, rerr := os.ReadFile(filepath.Join(target, rel))
-			if rerr != nil {
-				return rerr
+		} else if !os.IsNotExist(err) {
+			return backups, files, false, err
+		}
+		if err := os.Rename(filepath.Join(staging, skill), dst); err != nil {
+			if backup != "" {
+				if rollback := os.Rename(backup, dst); rollback != nil {
+					err = errors.Join(err, fmt.Errorf("restore %s: %w", backup, rollback))
+				}
 			}
-			if fmt.Sprintf("%x", sha256.Sum256(a)) != fmt.Sprintf("%x", sha256.Sum256(b)) {
-				verified = false
-			}
-			return nil
-		})
-		if skerr != nil {
-			return backups, files, false, skerr
+			return backups, files, false, err
+		}
+		if backup != "" {
+			backups = append(backups, filepath.Base(backup))
 		}
 	}
-	return backups, files, verified, nil
+	return backups, files, true, nil
 }
 
 // uninstallSkills removes each managed skill directory from target — the
@@ -483,32 +525,30 @@ func uninstallSkills(skills []string, target string) (removed, missing []string,
 	return removed, missing, nil
 }
 
-func copyDir(srcDir, dstDir string) (int, error) {
+// stageSkill prepares and verifies one copy before replacing an installed directory.
+func stageSkill(source fs.FS, skill, staging string) (int, error) {
 	n := 0
-	err := filepath.WalkDir(srcDir, func(path string, d os.DirEntry, err error) error {
+	err := fs.WalkDir(source, skill, func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, rerr := filepath.Rel(srcDir, path)
-		if rerr != nil {
-			return rerr
-		}
-		dst := filepath.Join(dstDir, rel)
+		dst := filepath.Join(staging, filepath.FromSlash(name))
 		if d.IsDir() {
 			return os.MkdirAll(dst, 0o755)
 		}
-		in, oerr := os.Open(path)
-		if oerr != nil {
-			return oerr
-		}
-		defer in.Close()
-		out, oerr := os.Create(dst)
-		if oerr != nil {
-			return oerr
-		}
-		defer out.Close()
-		if _, err := io.Copy(out, in); err != nil {
+		content, err := fs.ReadFile(source, name)
+		if err != nil {
 			return err
+		}
+		if err := os.WriteFile(dst, content, 0o644); err != nil {
+			return err
+		}
+		staged, err := os.ReadFile(dst)
+		if err != nil {
+			return err
+		}
+		if sha256.Sum256(content) != sha256.Sum256(staged) {
+			return fmt.Errorf("skill file hash mismatch: %s", name)
 		}
 		n++
 		return nil

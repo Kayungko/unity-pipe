@@ -29,6 +29,7 @@ type SubCommand struct {
 func All() []SubCommand {
 	return []SubCommand{
 		VersionCommand(),
+		SchemaCommand(),
 		InstancesCommand(),
 		StatusCommand(),
 		DialogCommand(),
@@ -80,6 +81,31 @@ func jsonRaw(b []byte) json.RawMessage { return json.RawMessage(b) }
 // attachShared registers the shared option flags on a subcommand flag set.
 func attachShared(fs *flag.FlagSet, o *options.Options) {
 	options.Attach(fs, o)
+	attachHelpCapture(fs, o)
+}
+
+func attachHelpCapture(fs *flag.FlagSet, o *options.Options) {
+	if o.CaptureHelp != nil {
+		fs.Usage = func() { o.CaptureHelp(fs) }
+	}
+}
+
+// RequiresProjectPath reports whether dispatch requires an explicit project root.
+func (sc SubCommand) RequiresProjectPath() bool {
+	switch sc.Name {
+	case "run", "watch", "build-run":
+		return true
+	}
+	return false
+}
+
+// AcceptsPlayerPath reports whether dispatch can select a development Player.
+func (sc SubCommand) AcceptsPlayerPath() bool {
+	switch sc.Name {
+	case "status", "commands", "exec", "help", "job", "job-cancel":
+		return true
+	}
+	return false
 }
 
 // nullWriter silences flag package usage output (the cli layer renders its own).

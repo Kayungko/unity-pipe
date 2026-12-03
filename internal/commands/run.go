@@ -78,8 +78,7 @@ func RunCommand() SubCommand {
 				if !strings.HasPrefix(arg, "-") {
 					continue
 				}
-				switch name {
-				case "project-path", "player-path", "timeout", "stdin", "stdout", "job", "no-wait", "plan":
+				if !allowsBatchCommandFlag(name) {
 					return nil, usageErr("run: --" + name + " is unavailable after the command separator")
 				}
 			}
@@ -88,6 +87,15 @@ func RunCommand() SubCommand {
 			}
 			return runBatchEditor(rt, *unity, *logPath, command, nested[1:])
 		},
+	}
+}
+
+func allowsBatchCommandFlag(name string) bool {
+	switch name {
+	case "project-path", "player-path", "timeout", "stdin", "stdout", "job", "no-wait", "plan":
+		return false
+	default:
+		return true
 	}
 }
 

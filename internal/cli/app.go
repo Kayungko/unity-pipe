@@ -85,13 +85,11 @@ func Main(argv []string) int {
 		if subOpts.ProjectPath != "" {
 			return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: "choose either --player-path or --project-path"}, &subOpts)
 		}
-		switch sub.Name {
-		case "status", "commands", "exec", "help", "job", "job-cancel":
-		default:
+		if !sub.AcceptsPlayerPath() {
 			return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: "--player-path is supported with status, commands, exec, help, job, and job-cancel"}, &subOpts)
 		}
 	}
-	if (sub.Name == "run" || sub.Name == "watch" || sub.Name == "build-run") && subOpts.ProjectPath == "" {
+	if sub.RequiresProjectPath() && subOpts.ProjectPath == "" {
 		return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: sub.Name + ": --project-path is required"}, &subOpts)
 	}
 	if !sub.NoRuntime {

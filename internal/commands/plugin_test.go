@@ -1,13 +1,51 @@
 package commands
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Kayungko/unity-pipe/internal/options"
 )
+
+func TestBundledSkillShowAndTargetedInstall(t *testing.T) {
+	rt := &Runtime{Opts: &options.Options{JSONOut: true}}
+	show, err := PluginCommand().Run(rt, []string{"show", "--skill", "unity-pipeline"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := show.(bundledSkillResult)
+	if skill.Source != "bundled" || skill.CLIVersion != Version || skill.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(skill.Content))) {
+		t.Fatal("bundled Skill metadata differs from its contents")
+	}
+
+	target := filepath.Join(t.TempDir(), "skills")
+	args := []string{"install", "--bundled", "--skill", "unity-pipeline", "--target-dir", target}
+	if _, err := PluginCommand().Run(rt, append(slices.Clone(args), "--dry-run")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("dry run created target: %v", err)
+	}
+	if _, err := PluginCommand().Run(rt, args); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "unity-pipeline" {
+		t.Fatalf("unexpected install targets: %v, %v", entries, err)
+	}
+	content, err := os.ReadFile(filepath.Join(target, "unity-pipeline", "SKILL.md"))
+	if err != nil || string(content) != skill.Content {
+		t.Fatalf("installed Skill differs from bundled Skill: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "unity-pipeline", "references", "RECIPES.md")); err != nil {
+		t.Fatalf("Skill reference was not installed: %v", err)
+	}
+}
 
 // installSkills is the other filesystem-writing code path (backup → copy →
 // SHA256 verify). These tests lock its contract: idempotent-style re-install
@@ -29,7 +67,7 @@ func TestInstallSkillsLifecycle(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "skills")
 
 	// First install: 2 files, verified, no backups.
-	backups, files, verified, err := installSkills(src, []string{"unity-pipeline", "unity-router"}, target)
+	backups, files, verified, err := installSkills(os.DirFS(src), []string{"unity-pipeline", "unity-router"}, target)
 	if err != nil || files != 2 || !verified || len(backups) != 0 {
 		t.Fatalf("first install: backups=%v files=%d verified=%v err=%v", backups, files, verified, err)
 	}
@@ -39,7 +77,7 @@ func TestInstallSkillsLifecycle(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "unity-pipeline", "SKILL.md"), []byte("skill: v2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	backups, files, verified, err = installSkills(src, []string{"unity-pipeline", "unity-router"}, target)
+	backups, files, verified, err = installSkills(os.DirFS(src), []string{"unity-pipeline", "unity-router"}, target)
 	if err != nil || files != 2 || !verified {
 		t.Fatalf("re-install: files=%d verified=%v err=%v", files, verified, err)
 	}
@@ -77,7 +115,7 @@ func TestInstallSkillsDetectsCorruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(t.TempDir(), "skills")
-	_, files, verified, err := installSkills(src, []string{"unity-pipeline"}, target)
+	_, files, verified, err := installSkills(os.DirFS(src), []string{"unity-pipeline"}, target)
 	if err != nil || files != 1 || !verified {
 		t.Fatalf("clean install: files=%d verified=%v err=%v", files, verified, err)
 	}
@@ -87,7 +125,7 @@ func TestInstallSkillsDetectsCorruption(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "unity-pipeline", "SKILL.md"), []byte("tampered"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, _, verified, err = installSkills(src, []string{"unity-pipeline"}, target)
+	_, _, verified, err = installSkills(os.DirFS(src), []string{"unity-pipeline"}, target)
 	if err != nil {
 		t.Fatalf("re-install after tamper: %v", err)
 	}
@@ -168,7 +206,7 @@ func TestListSkillDirsSortsAndFiltersFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := listSkillDirs(src)
+	got, err := listSkillDirs(os.DirFS(src))
 	if err != nil {
 		t.Fatalf("listSkillDirs: %v", err)
 	}
@@ -184,14 +222,14 @@ func TestListSkillDirsSortsAndFiltersFiles(t *testing.T) {
 }
 
 func TestListSkillDirsMissingSourceErrors(t *testing.T) {
-	if _, err := listSkillDirs(filepath.Join(t.TempDir(), "nope")); err == nil {
+	if _, err := listSkillDirs(os.DirFS(filepath.Join(t.TempDir(), "nope"))); err == nil {
 		t.Fatal("expected an error for a missing source directory")
 	}
 }
 
 func TestListSkillDirsEmptySourceErrors(t *testing.T) {
 	src := t.TempDir() // exists but has no subdirectories
-	if _, err := listSkillDirs(src); err == nil {
+	if _, err := listSkillDirs(os.DirFS(src)); err == nil {
 		t.Fatal("expected an error for a source with no skill directories")
 	}
 }

@@ -5,7 +5,7 @@ description: Use upipe to control the Unity Editor or a development Player, edit
 
 # Unity Pipeline (agent control)
 
-- **Local CLI workflows** are listed by `upipe --help` and `upipe <subcommand> --help`. Check `upipe version --json` first. A CLI on PATH can be older than the project's Pipeline package and lack local commands.
+- **Local CLI workflows** are listed in `upipe schema --json` from CLI v0.2.5. Use `upipe schema watch test --json` for one invocation. Older CLI versions provide `upipe --help` and `upipe <subcommand> --help`. Check `upipe version --json` first.
 - **Connected Editor or development Player commands** are discovered with `upipe commands --full --query <name> --project-path <project> --json` or with `--player-path <player-directory>`. Use the returned argument and effect schema to call `upipe exec`. Query by keyword when the name is unknown. Command availability depends on the target package and optional Unity packages.
 
 Use `upipe pkg-status --project-path <project> --json` to check the installed package independently of the CLI version. The Editor normally starts its server automatically (Windows `17800-17849`, elsewhere `7800-7849`). The development Player server uses `7900-7949` by default. Use instance discovery and explicit paths to choose the target. Command-specific guidance is under the package's `Documentation~/commands/`.
@@ -59,6 +59,11 @@ strategy, probe-object lifecycle, MSYS path-mangling workaround — see
 source of truth: `docs/RECIPES.md` in the unity-pipe repo).
 
 ## 1. Install & verify
+
+CLI v0.2.5 and later can install this skill before Unity is running. Use
+`upipe plugin install --codex --skill unity-pipeline --bundled --json` for the
+copy shipped with the current CLI. `upipe plugin show --skill unity-pipeline --json`
+returns its text, CLI version, and SHA256.
 
 ```powershell
 upipe pkg-install --source <com.unity.pipeline-<version>-2022.1.tgz> --dry-run   # from go run ./package/build; review, then drop --dry-run

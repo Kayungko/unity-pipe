@@ -79,6 +79,12 @@ upipe run --unity "D:/Unity/Editor/Unity.exe" --project-path "D:/CI/Project" --t
 
 Windows Runner 可使用 [GitHub Actions 模板](examples/ci/unity-windows.yml) 和 [PowerShell 脚本](scripts/run-unity-ci.ps1) 执行测试、可选 Player 构建和结果留档。见 [Windows Runner CI 用法](docs/CI-WINDOWS.md)。
 
+### AI 命令清单和 Skill
+
+`upipe schema --json` 可在没有 Editor 时读取本地命令的调用形式、参数类型、默认值和实例要求。例如 `upipe schema watch test --json`。连接 Editor 或开发 Player 后，用 `upipe commands --full --json` 读取实例公布的命令。
+
+v0.2.5 起，CLI 自带同版本的 Skill。用 `upipe plugin show --skill unity-pipeline --json` 查看内容和 SHA256，用 `upipe plugin install --codex --skill unity-pipeline --bundled --json` 安装到 Codex。可以用 `--target-dir <目录>` 代替客户端选项，将 Skill 装到隔离目录。开发时仍可用 `--from <仓库目录>` 安装工作树里的版本。
+
 ### 构建后启动并截图
 
 `build-run` 读取工程的 `.upipe/builds.json`，用临时 Editor 构建，等 Editor 退出后启动该次构建产物。配置使用 `StandaloneWindows64`、`Development` 和 `.exe` 输出路径。

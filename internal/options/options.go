@@ -10,10 +10,11 @@ import (
 
 // Options is the shared runtime configuration of one invocation.
 type Options struct {
-	ProjectPath string        // explicit --project-path; empty = auto-detect from cwd
-	PlayerPath  string        // explicit --player-path; Player working directory
-	JSONOut     bool          // --json: single-envelope machine output on stdout
-	Timeout     time.Duration // --timeout: per-command budget (0 = default)
+	ProjectPath string              // explicit --project-path; empty = auto-detect from cwd
+	PlayerPath  string              // explicit --player-path; Player working directory
+	JSONOut     bool                // --json: single-envelope machine output on stdout
+	Timeout     time.Duration       // --timeout: per-command budget (0 = default)
+	CaptureHelp func(*flag.FlagSet) // optional consumer for the command schema
 }
 
 // DefaultTimeout is the overall per-command budget when --timeout is unset.

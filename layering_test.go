@@ -45,8 +45,8 @@ func TestLayering(t *testing.T) {
 		}
 		for _, imp := range f.Imports {
 			v := strings.Trim(imp.Path.Value, `"`)
-			if !strings.HasPrefix(v, modulePath) {
-				continue // stdlib / external — fine
+			if !strings.HasPrefix(v, modulePath+"/internal/") {
+				continue // only internal package boundaries are governed here
 			}
 			dep := v[len(modulePath)+len("/internal/"):]
 			if !rules[dep] {

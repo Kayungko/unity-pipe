@@ -27,6 +27,7 @@ func previewPackCommand() SubCommand {
 		kind := fs.String("replacement-kind", "", "package a replacement: sprite or material")
 		path := fs.String("output-dir", "", "new bundle directory outside the Unity project")
 		confirm := fs.Bool("confirm", false, "allow packaging the asset")
+		attachHelpCapture(fs, rt.Opts)
 		rest, err := parseArgs(fs, args)
 		if err != nil || len(rest) != 0 || *asset == "" || *path == "" || !*confirm {
 			return nil, usageErr("preview-pack: --asset, --output-dir and --confirm are required")
