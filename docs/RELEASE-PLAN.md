@@ -1,5 +1,31 @@
 # unity-pipe 版本开发计划
 
+## 版本里程碑
+
+unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让 AI 完成从修改、验证到交付的本地工作流。以官方 Unity CLI 和 Pipeline 1.0 的能力为参照，用实际工作流验收。macOS、Linux 的 CLI 构建与 CI 结果单独记录，Unity Editor 或 Player 的平台支持以实机验收为准。 [Unity CLI 命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands) · [Unity Pipeline 1.0](https://discussions.unity.com/t/unity-pipeline-1-0-0-is-out/1741740)
+
+| 阶段 | 对齐的官方能力 | 完成标准 |
+| --- | --- | --- |
+| **v0.2 · AI 驱动本地开发** | 命令清单、Skill 安装、Editor 启动与连接、脚本编译、测试和本地构建。 [官方命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands) | 在干净的 Windows 环境中，用发布包安装 Skill、连接或启动指定工程。修改 C# 后能一键编译、读取编译诊断、接续异步测试、构建并启动 Player。归档 JSON、NUnit、Editor 和 Player 日志，复验失败后能恢复。 |
+| **v0.3 · 资产制作与视觉验收** | `.unitypackage` 内容查看、导出与导入，以及 Scene Preview 的预览体验。Unity 2022.3 使用本地预览 Player。 [官方资产命令](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands) · [官方 Scene Preview](https://discussions.unity.com/t/unity-pipeline-1-0-0-pre-1-is-out/1741564) | 用一个含嵌套 Prefab 与 UGUI 的样例跑通资产包检查、导出、导入隔离工程、修改并保存重载、前后截图和离线报告。核对跨工程 GUID、依赖引用、画面变化和报告可移植性。 |
+| **v0.4 · 运行时问题诊断** | Profiler 捕获分析、慢帧定位、热点调用链和 GC 分配诊断。复用已有的内存快照能力。 [官方性能诊断](https://discussions.unity.com/t/unity-pipeline-1-0-0-pre-1-is-out/1741564) | 用含可重复卡顿的 Windows IL2CPP 开发 Player，从捕获定位具体慢帧及相关调用或分配，修复后重跑同一场景并对照两次记录。报告保留帧号、样本及指标，区分缺测和实际零值。 |
+| **v1.0 · 团队可长期使用** | 本地工具的安装升级、稳定的 CLI 契约、AI 上手和 CI 自动化。 [官方本地工具说明](https://docs.unity.com/en-us/unity-production-pipeline/local-tools-cli) | 在干净 Windows 环境和实际 CI Runner 上用同一发布包跑通前三个阶段。验收从旧版升级、失败后恢复、证据可追溯，以及既有 Git / P4 工作流兼容。发布已实测的 Unity 版本、平台组合和支持范围。 |
+
+选择补丁版内容时，优先处理当前里程碑缺少的能力、影响使用的回归和待验收的路径。补丁号和交付顺序按实际进展确定，里程碑以完成标准为准。GPU 计数器继续暂缓，恢复前先验证开发 Player 能稳定采样，并核对计量单位、零值和缺测。Project Service 云端预览和云构建单独评估。Unity 验收使用隔离工程，按 `AGENTS.md` 归档与清理，SGAME 保持现状。
+
+### 当前进度与 v0.2 待办
+
+| 版本 | 状态 | 已完成的能力 |
+| --- | --- | --- |
+| v0.2.4 | 已发布，当前 Latest，发布提交 `ae620d9`。`main` 随后合入 Skill 文档 `9c699af`。 | 包含 v0.2.2、v0.2.3 的构建后启动、启动场景截图、UGUI 局部裁切与离线报告，以及场景就绪和帧数等待。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.4) |
+| v0.2.5 | 本地候选 `53226c4` 已验收。 | 离线 CLI JSON 命令清单，以及随 CLI 分发、查看和定向安装的 Pipeline Skill。 |
+| v0.2.6 | 本地候选 `e07bc26` 已验收。 | 启动和复用常驻 Editor，并发复用、重载后重连和启动超时恢复。 |
+| v0.2.7 | 本地候选 `2d896ab` 已验收，包含 v0.2.5 和 v0.2.6。 | 按 Run ID 接续 EditMode 和 PlayMode 异步测试，读取失败详情并导出 NUnit XML。 |
+
+- **交付当前候选**。发布获得授权后，先用同一候选提交完成三平台 CI，再合入 `main`。沿用已验收的 Windows CLI 和 UPM，回下载全部 11 个附件核对 SHA256。
+- **独立编译检查**。支持临时 batchmode Editor，输出文件、行号和诊断码，并提供 `--strict`。用隔离工程验证成功、警告、语法错误、修复和超时回收，保持现有 `--json` 和退出码契约。
+- **按 Run ID 取消测试**。接上已有的 `test --no-wait` 与 `test-status`。验收过期 ID 被拒且新一轮仍正常运行，以及取消后回传对应测试结果。
+
 ## 已发布基线
 
 **v0.2.1**（2026-12-03，`5340a35`）已发布。隔离 Unity 2022.3.23f1 验证了 `watch test` 的保存合并、NUnit 输出、编译失败恢复和取消回收。三平台 CLI CI 通过，11 个公开附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.1)
@@ -46,9 +72,9 @@
 
 **v0.1.55**（2026-11-28，`29928f7`）已发布。隔离 Unity 2022.3.23f1 用两套命名配置实际构建并启动 Windows IL2CPP Player，预检、无效配置及构建后设置回读均已验收。11 个附件回下载后 SHA256 全部一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.1.55)
 
-## 开发顺序与验收
+## 历史版本交付与验收标准
 
-未发布版本号为计划，按顺序推进。各版用隔离的 Unity 2022.3.23f1 工程或对应版本生成的快照验收。GPU 继续暂缓，SGAME 先不动。
+以下保留从 v0.1.35 到 v0.2.7 的各版交付范围与验收标准。
 
 | 版本 | 交付 | 验收标准 |
 | --- | --- | --- |
@@ -90,7 +116,6 @@
 | v0.2.5 | 提供本地 CLI 的 JSON 命令清单，并随 CLI 分发同版本的 Pipeline Skill，支持查看和定向安装。 | 在无 Editor、无仓库的目录运行发布版 CLI，按清单构造 `build-run`、`watch test` 和 `preview-batch` 调用，核对类型、默认值和子命令。定向安装到隔离目录并验证 Skill 版本、文件哈希和已有技能。回归 Unity 2022.3.23f1 的实例发现、`--json` 和现有退出码。 |
 | v0.2.6 | `open` 启动或复用指定工程的常驻 Editor，等 Pipeline 就绪后交给后续命令使用。 | 用隔离 Unity 2022.3.23f1 验证冷启动、并发复用、CLI 退出后 Editor 仍可调用、域重载后的脚本回读、启动超时和进程回收。 |
 | v0.2.7 | `test-status` 按 Run ID 读回异步测试，支持等待、失败或计数视图及 NUnit XML。 | 隔离 Unity 2022.3.23f1 的常驻 Editor 中，从另一次 CLI 调用接续同一轮 EditMode 和 PlayMode 测试。验证 PlayMode 域重载、失败、零匹配、等待超时及旧 Run ID 被拒，核对 NUnit 与原有 `test` 回传。 |
-| 暂缓 | GPU 计数器和耗时分析。 | 恢复前先确认目标开发 Player 能稳定采到 GPU 数据，再检验单位以及零值和缺测的区分。 |
 
 ### Scene Preview 可行性记录
 
