@@ -154,7 +154,7 @@ func requiredCLIFlag(command, flag string) bool {
 		return flag == "run-id"
 	case "open":
 		return flag == "project-path"
-	case "run":
+	case "run", "compile":
 		return flag == "project-path" || flag == "unity"
 	case "watch":
 		return flag == "project-path" || flag == "unity" || flag == "filter" || flag == "output-dir"

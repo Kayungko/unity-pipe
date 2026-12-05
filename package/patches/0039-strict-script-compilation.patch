@@ -1,0 +1,103 @@
+diff --git a/com.unity.pipeline/Editor/BuildProcessors/HotReloadLinkXmlGenerator.cs b/com.unity.pipeline/Editor/BuildProcessors/HotReloadLinkXmlGenerator.cs
+index d1f0a1a..4c76829 100644
+--- a/com.unity.pipeline/Editor/BuildProcessors/HotReloadLinkXmlGenerator.cs
++++ b/com.unity.pipeline/Editor/BuildProcessors/HotReloadLinkXmlGenerator.cs
+@@ -55,7 +55,10 @@ namespace Unity.Pipeline.Editor.BuildProcessors
+             // collapsed preservation to the explicit per-type surface — stripping everything
+             // demand-time auto-bind reaches (e.g. a live-added `new Slider()`, whose UITK ctors the
+             // built game never referenced) on device only.
++            // Keep the staged assembly view on backends that still provide it.
++#pragma warning disable CS0618
+             var playerAssemblies = CollectPlayerAssemblyNames(data.inputDirectory);
++#pragma warning restore CS0618
+
+             var path = Path.GetFullPath(FileUtil.GetUniqueTempPathInProject() + "-hostbindings.link.xml");
+             File.WriteAllText(path, GenerateLinkXml(playerAssemblies, out var stats));
+diff --git a/com.unity.pipeline/Editor/Commands/RecompileCommand.cs b/com.unity.pipeline/Editor/Commands/RecompileCommand.cs
+index 23907e4..c735ac3 100644
+--- a/com.unity.pipeline/Editor/Commands/RecompileCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/RecompileCommand.cs
+@@ -39,6 +39,7 @@ namespace Unity.Pipeline.Editor.Commands
+         const string StatusFile = "Temp/pipeline_recompile_status.json";
+
+         static readonly List<string> s_Errors = new List<string>();
++        static bool s_StrictBatch;
+
+         // Focus action, indirected so tests can observe whether focus was performed without
+         // actually stealing the OS foreground window.
+@@ -51,6 +52,15 @@ namespace Unity.Pipeline.Editor.Commands
+             CompilationPipeline.compilationFinished += OnCompilationFinished;
+         }
+
++        // Launched by upipe compile --strict after Unity imports the project.
++        public static void CompileStrictBatch()
++        {
++            if (!Application.isBatchMode)
++                throw new InvalidOperationException("Strict batch compilation requires batch mode.");
++            s_StrictBatch = true;
++            CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
++        }
++
+         [CliCommand("recompile", "Force a script recompile (works while unfocused/minimized). Poll recompile_status for completion.", MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "scripts/compile" })]
+         public static object Recompile(
+             [CliArg("focus", "If true, bring the Editor to the foreground before compiling. Off by default.")] bool focus = false)
+@@ -111,6 +121,11 @@ namespace Unity.Pipeline.Editor.Commands
+         {
+             // Written before the domain reload, so it persists for pollers after the reload.
+             WriteStatus("completed", s_Errors.Count > 0, s_Errors.ToArray());
++            if (s_StrictBatch)
++            {
++                Debug.Log("[UPIPE] Strict script compilation completed.");
++                EditorApplication.Exit(s_Errors.Count > 0 ? 1 : 0);
++            }
+         }
+
+         static void WriteStatus(string status, bool failed, string[] errors)
+diff --git a/com.unity.pipeline/Runtime/IlInterpreter/ScriptInterpreter.cs b/com.unity.pipeline/Runtime/IlInterpreter/ScriptInterpreter.cs
+index e5eca8a..618d57d 100644
+--- a/com.unity.pipeline/Runtime/IlInterpreter/ScriptInterpreter.cs
++++ b/com.unity.pipeline/Runtime/IlInterpreter/ScriptInterpreter.cs
+@@ -633,7 +633,7 @@ sealed partial class ScriptInterpreter : IDisposable
+             var handles = td.GetFields();
+             var result = new List<FieldDefinitionHandle>(handles.Count);
+             foreach (var fh in handles)
+-                if ((reader.GetFieldDefinition(fh).Attributes & FieldAttributes.Static) == 0)
++                if ((reader!.GetFieldDefinition(fh).Attributes & FieldAttributes.Static) == 0)
+                     result.Add(fh);
+             return result;
+         }
+@@ -6186,7 +6186,7 @@ sealed partial class ScriptInterpreter : IDisposable
+
+         // Runtime Type for a `box` token that names a HOST enum (TypeRef parent), null otherwise.
+         // Script-declared enums are TypeDefs — no runtime Type exists, so they keep the int form.
+-        static Type ResolveHostEnumType(ParsedAssembly asm, int tok)
++        static Type? ResolveHostEnumType(ParsedAssembly asm, int tok)
+         {
+             if (asm.HostSurface == null) return null;
+             try
+diff --git a/com.unity.pipeline/Runtime/Models/EvalResponse.cs b/com.unity.pipeline/Runtime/Models/EvalResponse.cs
+index bbf300a..4440feb 100644
+--- a/com.unity.pipeline/Runtime/Models/EvalResponse.cs
++++ b/com.unity.pipeline/Runtime/Models/EvalResponse.cs
+@@ -11,7 +11,7 @@ namespace Unity.Pipeline.Models
+     class EvalResponse :CommandExecutionResponse
+     {
+         [JsonProperty("status", NullValueHandling = NullValueHandling.Ignore)]
+-        public string Status { get; set; }
++        public new string Status { get; set; }
+
+         /// <summary>
+         /// Console output captured during execution.
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index a0f9eae..1195afa 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.33",
++  "version": "0.6.0-2022.34",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

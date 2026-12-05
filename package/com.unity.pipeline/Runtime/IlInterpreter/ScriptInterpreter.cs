@@ -633,7 +633,7 @@ sealed partial class ScriptInterpreter : IDisposable
             var handles = td.GetFields();
             var result = new List<FieldDefinitionHandle>(handles.Count);
             foreach (var fh in handles)
-                if ((reader.GetFieldDefinition(fh).Attributes & FieldAttributes.Static) == 0)
+                if ((reader!.GetFieldDefinition(fh).Attributes & FieldAttributes.Static) == 0)
                     result.Add(fh);
             return result;
         }
@@ -6186,7 +6186,7 @@ sealed partial class ScriptInterpreter : IDisposable
 
         // Runtime Type for a `box` token that names a HOST enum (TypeRef parent), null otherwise.
         // Script-declared enums are TypeDefs — no runtime Type exists, so they keep the int form.
-        static Type ResolveHostEnumType(ParsedAssembly asm, int tok)
+        static Type? ResolveHostEnumType(ParsedAssembly asm, int tok)
         {
             if (asm.HostSurface == null) return null;
             try

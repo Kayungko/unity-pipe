@@ -41,6 +41,7 @@ func All() []SubCommand {
 		WatchCommand(),
 		EvalCommand(),
 		EvalFileCommand(),
+		CompileCommand(),
 		RecompileCommand(),
 		TestCommand(),
 		TestStatusCommand(),
@@ -95,7 +96,7 @@ func attachHelpCapture(fs *flag.FlagSet, o *options.Options) {
 // RequiresProjectPath reports whether dispatch requires an explicit project root.
 func (sc SubCommand) RequiresProjectPath() bool {
 	switch sc.Name {
-	case "open", "run", "watch", "build-run":
+	case "open", "run", "watch", "build-run", "compile":
 		return true
 	}
 	return false

@@ -97,6 +97,14 @@ Windows x64 首版使用 Pipeline `0.6.0-2022.31`。输出目录保存 `editor.l
 
 先进入引导场景的工程可加 `--wait-for-scene Assets/Scenes/Main.unity --settle-frames 5`。Player 等目标场景成为活动场景并连续保持指定帧数，再截取主相机画面。只指定 `--settle-frames` 时，从首个已加载的活动场景开始计帧，切换活动场景时重新计数。回传的 `frame.sceneReadyFrame` 记录本次连续计帧的起点。等待使用同一份 `--player-timeout` 预算，耗尽时保留日志并返回 `21`。这些选项需要 Pipeline `0.6.0-2022.33`。
 
+### 在关闭 Editor 的工程中编译检查
+
+```powershell
+upipe compile --unity "D:/Unity/2022.3.23f1/Editor/Unity.exe" --project-path "D:/Projects/MyGame" --strict --json
+```
+
+`compile` 使用临时 batchmode Editor 导入并编译 C#，完成后退出。JSON 包含编译诊断、文件、行列、诊断码以及本次 Editor 日志路径。编译错误返回 `20`。`--strict` 使用 Pipeline `0.6.0-2022.34` 请求全量脚本编译，编译警告也返回 `20`。已有 Editor 时请用 `upipe recompile`。
+
 ### 从另一次 CLI 调用接续测试
 
 ```powershell

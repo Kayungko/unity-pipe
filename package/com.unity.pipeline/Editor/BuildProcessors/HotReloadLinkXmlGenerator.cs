@@ -55,7 +55,10 @@ namespace Unity.Pipeline.Editor.BuildProcessors
             // collapsed preservation to the explicit per-type surface — stripping everything
             // demand-time auto-bind reaches (e.g. a live-added `new Slider()`, whose UITK ctors the
             // built game never referenced) on device only.
+            // Keep the staged assembly view on backends that still provide it.
+#pragma warning disable CS0618
             var playerAssemblies = CollectPlayerAssemblyNames(data.inputDirectory);
+#pragma warning restore CS0618
 
             var path = Path.GetFullPath(FileUtil.GetUniqueTempPathInProject() + "-hostbindings.link.xml");
             File.WriteAllText(path, GenerateLinkXml(playerAssemblies, out var stats));

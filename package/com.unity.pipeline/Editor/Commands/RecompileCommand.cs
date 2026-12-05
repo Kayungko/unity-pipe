@@ -39,6 +39,7 @@ namespace Unity.Pipeline.Editor.Commands
         const string StatusFile = "Temp/pipeline_recompile_status.json";
 
         static readonly List<string> s_Errors = new List<string>();
+        static bool s_StrictBatch;
 
         // Focus action, indirected so tests can observe whether focus was performed without
         // actually stealing the OS foreground window.
@@ -49,6 +50,15 @@ namespace Unity.Pipeline.Editor.Commands
             CompilationPipeline.compilationStarted += OnCompilationStarted;
             CompilationPipeline.assemblyCompilationFinished += OnAssemblyCompilationFinished;
             CompilationPipeline.compilationFinished += OnCompilationFinished;
+        }
+
+        // Launched by upipe compile --strict after Unity imports the project.
+        public static void CompileStrictBatch()
+        {
+            if (!Application.isBatchMode)
+                throw new InvalidOperationException("Strict batch compilation requires batch mode.");
+            s_StrictBatch = true;
+            CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
         }
 
         [CliCommand("recompile", "Force a script recompile (works while unfocused/minimized). Poll recompile_status for completion.", MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "scripts/compile" })]
@@ -111,6 +121,11 @@ namespace Unity.Pipeline.Editor.Commands
         {
             // Written before the domain reload, so it persists for pollers after the reload.
             WriteStatus("completed", s_Errors.Count > 0, s_Errors.ToArray());
+            if (s_StrictBatch)
+            {
+                Debug.Log("[UPIPE] Strict script compilation completed.");
+                EditorApplication.Exit(s_Errors.Count > 0 ? 1 : 0);
+            }
         }
 
         static void WriteStatus(string status, bool failed, string[] errors)

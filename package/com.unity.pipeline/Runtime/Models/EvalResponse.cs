@@ -11,7 +11,7 @@ namespace Unity.Pipeline.Models
     class EvalResponse :CommandExecutionResponse
     {
         [JsonProperty("status", NullValueHandling = NullValueHandling.Ignore)]
-        public string Status { get; set; }
+        public new string Status { get; set; }
 
         /// <summary>
         /// Console output captured during execution.

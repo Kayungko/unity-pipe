@@ -78,7 +78,7 @@ func openEditor(parent context.Context, rt *Runtime, unity, logPath string) (out
 	// Keep the project launch lock until any failed process is gone.
 	defer func() {
 		if err != nil && owned != nil {
-			reapOpenedEditor(owned)
+			reapEditor(owned)
 			out.EditorExitCode = owned.exitCode()
 		}
 	}()
@@ -245,7 +245,7 @@ func editorStatusPhase(body json.RawMessage) string {
 	return "starting"
 }
 
-func reapOpenedEditor(editor *batchEditor) {
+func reapEditor(editor *batchEditor) {
 	if editor.exited() {
 		_ = editor.close()
 		return

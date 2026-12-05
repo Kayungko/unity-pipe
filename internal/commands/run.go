@@ -133,12 +133,13 @@ type editorScope struct {
 	detach func() error
 }
 
-func startBatchEditor(unity, project, logFile string) (*batchEditor, error) {
+func startBatchEditor(unity, project, logFile string, extra ...string) (*batchEditor, error) {
 	executable, err := filepath.Abs(unity)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(executable, "-batchmode", "-nographics", "-projectPath", project, "-logFile", logFile)
+	args := []string{"-batchmode", "-nographics", "-projectPath", project, "-logFile", logFile}
+	cmd := exec.Command(executable, append(args, extra...)...)
 	cmd.Dir = project
 	return startScopedUnityProcess(cmd)
 }
