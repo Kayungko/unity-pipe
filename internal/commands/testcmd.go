@@ -2,7 +2,6 @@ package commands
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/Kayungko/unity-pipe/internal/protocol"
@@ -141,74 +140,11 @@ func TestCommand() SubCommand {
 			if *detail != "full" && *nunit == "" {
 				statusParams["detail"] = *detail
 			}
-			result, err := rt.pollCommandWithParams("test_status", statusParams, protocol.PollConfig{
-				TerminalOK:   []string{"completed", "no_tests", "timed_out"},
-				TerminalFail: []string{"error", "interrupted"}, TerminalCancel: []string{"cancelled", "canceled"},
-			})
+			result, err := rt.pollCommandWithParams("test_status", statusParams, testTerminalStatuses())
 			if err != nil {
 				return nil, err
 			}
-			if result.Status == "timed_out" {
-				failure := protocol.ErrTimeout("test run timed out")
-				failure.Data = result.Body
-				return nil, failure
-			}
-
-			if *nunit != "" {
-				var report testRunReport
-				if json.Unmarshal(result.Body, &report) != nil {
-					return nil, protocol.ErrProtocol("invalid terminal result for NUnit XML")
-				}
-				if err := writeNUnit(*nunit, report); err != nil {
-					return nil, err
-				}
-				if *detail != "full" {
-					body, err := projectTestDetail(result.Body, *detail)
-					if err != nil {
-						return nil, err
-					}
-					result.Body = body
-				}
-			}
-			// Completed async runs report outcomes in the summary counters.
-			var final struct {
-				Summary json.RawMessage `json:"summary"`
-				Error   string          `json:"error"`
-			}
-			_ = json.Unmarshal(result.Body, &final)
-			var summary struct {
-				Total  *int `json:"total"`
-				Failed int  `json:"failed"`
-			}
-			if result.Status == "completed" {
-				if err := json.Unmarshal(final.Summary, &summary); err != nil || summary.Total == nil {
-					return nil, protocol.ErrProtocol("completed test run did not return a test summary")
-				}
-			}
-			if result.Status == "no_tests" || (*summary.Total == 0 && summary.Failed == 0) {
-				if *requireMatch {
-					return nil, protocol.ErrCommandFailed(&protocol.ExecResponse{
-						Error: "filter matched no tests", Result: result.Body,
-					})
-				}
-				if result.Status == "no_tests" {
-					return map[string]any{"status": "no_tests"}, nil
-				}
-				return map[string]any{
-					"status":  "completed",
-					"message": "filter matched no tests",
-					"summary": final.Summary,
-				}, nil
-			}
-			if summary.Failed > 0 {
-				return nil, &protocol.UpipeError{
-					Code:    protocol.ExitCommandFailed,
-					Kind:    "CommandFailed",
-					Message: firstNonEmpty(final.Error, fmt.Sprintf("test run finished with %d failure(s)", summary.Failed)),
-					Data:    json.RawMessage(result.Body),
-				}
-			}
-			return json.RawMessage(result.Body), nil
+			return finishTestStatus(result.Status, result.Body, *nunit, *detail, *requireMatch, true)
 		},
 	}
 }

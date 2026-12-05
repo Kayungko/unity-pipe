@@ -43,6 +43,7 @@ func All() []SubCommand {
 		EvalFileCommand(),
 		RecompileCommand(),
 		TestCommand(),
+		TestStatusCommand(),
 		BuildCommand(),
 		BuildRunCommand(),
 		PreviewCommand(),

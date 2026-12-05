@@ -97,6 +97,16 @@ Windows x64 首版使用 Pipeline `0.6.0-2022.31`。输出目录保存 `editor.l
 
 先进入引导场景的工程可加 `--wait-for-scene Assets/Scenes/Main.unity --settle-frames 5`。Player 等目标场景成为活动场景并连续保持指定帧数，再截取主相机画面。只指定 `--settle-frames` 时，从首个已加载的活动场景开始计帧，切换活动场景时重新计数。回传的 `frame.sceneReadyFrame` 记录本次连续计帧的起点。等待使用同一份 `--player-timeout` 预算，耗尽时保留日志并返回 `21`。这些选项需要 Pipeline `0.6.0-2022.33`。
 
+### 从另一次 CLI 调用接续测试
+
+```powershell
+$job = upipe test --project-path "D:/Projects/MyGame" --mode all --filter Smoke --no-wait --json | ConvertFrom-Json
+if (-not $job.ok) { throw $job.error.message }
+upipe test-status --project-path "D:/Projects/MyGame" --run-id $job.data.result.runId --wait --detail failures --nunit "D:/Results/smoke.xml" --json
+```
+
+`test-status` 默认读一次状态，`--wait` 等当前 Run ID 完成。测试失败返回 `20`，取消返回 `22`，等待超时返回 `21`，Unity 内的测试可继续运行。失败详情在 `error.data`，已完成的测试可用 `--nunit` 导出完整报告。按需加 `--require-match` 把零匹配作为失败。Editor 仅保留当前或最近一次报告，新一轮开始后旧 Run ID 会被拒绝。
+
 ### 启动常驻 Editor
 
 ```powershell
