@@ -168,6 +168,8 @@ func requiredCLIFlag(command, flag string) bool {
 		return flag == "player-exe" || flag == "bundle-dir" || flag == "output-path"
 	case "preview-batch":
 		return flag == "config" || flag == "output-dir"
+	case "profiler-compare":
+		return flag == "before" || flag == "after"
 	case "run -- preview-pack":
 		return flag == "asset" || flag == "output-dir" || flag == "confirm"
 	default:

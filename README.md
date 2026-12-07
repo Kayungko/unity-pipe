@@ -560,6 +560,14 @@ upipe exec profiler_gc_callstacks --set session_id=SESSION_ID --set frame=FRAME 
 
 `profiler_summary` 默认统计整份捕获。可用 `first_frame` 和 `last_frame` 指定含首尾的区间。帧时间超过预算才计入超预算帧，默认预算为 60 FPS 对应的帧时间。中位数和 P95 取升序数据中下标为 `floor((样本数 - 1) × 分位数)` 的值，超预算比例以有效帧为分母。GC 统计用有分配数据的帧计数，整个区间缺少 GC 数据时返回 `null`。
 
+将修复前后的 `upipe exec profiler_summary --json` 输出各自保存，再离线对照。
+
+```powershell
+upipe profiler-compare --before before-summary.json --after after-summary.json --json
+```
+
+`delta` 按修复后减修复前计算，并保留两边的帧范围、有效帧数和慢帧编号。预算不同则超预算差值为 `null`。预算相同但有效帧数不同，仍可比较超预算比例的百分点变化。GC 缺测以 `null` 表示，实测零值仍为 `0`。GC 总量差值仅在双方有效 GC 帧数相同时返回。命令成功即返回 `0`，差值可由调用方按自己的阈值判断。
+
 用 `metric=gc_bytes` 按录到的分配字节排序。帧内标记链来自 Profiler 样本树，GC 调用栈来自录制时保存的堆栈，未解析的符号仍带有地址。GC 调用栈需在录制时开启，会增加采样开销。
 
 用 `profiler_threads` 查看某帧的线程 ID 和线程索引。用 `profiler_rank_markers` 汇总含首尾的 1–300 帧，按累计自身耗时排序，同名 marker 按线程分别统计。用 `thread_id` 限定线程，用 `--params '{"exclude_markers":["WaitForJobGroupID"]}'` 排除精确名称。将结果 `peak` 中的 `frame`、`threadIndex` 和 `sampleIndex` 分别传给 `profiler_frame_paths` 的 `frame`、`thread` 和 `sample_index`，即可读回原始标记链。

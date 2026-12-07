@@ -50,6 +50,7 @@ func All() []SubCommand {
 		BuildRunCommand(),
 		PreviewCommand(),
 		PreviewBatchCommand(),
+		ProfilerCompareCommand(),
 		AuditCommand(),
 		AssetPackageInspectCommand(),
 		AssetPackageExportCommand(),

@@ -39,6 +39,8 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 
 修复前第 120 帧可通过 `profiler_frame_paths` 回查 `RefreshList → RebuildIndex → FillIndex`，并通过 `profiler_gc_callstacks` 将 64 次主线程分配定位到 `AllocateScratch()`。修复后代表刷新帧无该分配。隔离验收归档两个原始捕获、运行日志、场景和脚本、帧范围及 SHA256。
 
+v0.4.0 本地候选提供 `profiler-compare`。验收使用上述两份真实 IL2CPP 汇总回放，核对 CPU P95、超预算帧数、GC 分配差值与慢帧编号。补充验证 GC 缺测、预算或有效帧数不一致以及损坏输入。对照阶段可在关闭 Editor 后运行。
+
 ## 已发布基线
 
 **v0.2.1**（2026-12-03，`5340a35`）已发布。隔离 Unity 2022.3.23f1 验证了 `watch test` 的保存合并、NUnit 输出、编译失败恢复和取消回收。三平台 CLI CI 通过，11 个公开附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.1)
