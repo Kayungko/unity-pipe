@@ -133,9 +133,10 @@ namespace Unity.Pipeline.Editor.Commands
         /// Cancel running test execution
         /// </summary>
         [CliCommand("cancel_tests", "Cancel running test execution", MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "tests" })]
-        public static object CancelTests()
+        public static object CancelTests(
+            [CliArg("run_id", "Optional run ID returned by run_tests. Only cancels the matching active run.")] string runId = null)
         {
-            return PipelineTestRunner.CancelTests();
+            return PipelineTestRunner.CancelTests(runId);
         }
 
         /// <summary>

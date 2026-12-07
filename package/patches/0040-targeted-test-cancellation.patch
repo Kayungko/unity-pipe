@@ -1,0 +1,51 @@
+diff --git a/com.unity.pipeline/Editor/Commands/TestCommands.cs b/com.unity.pipeline/Editor/Commands/TestCommands.cs
+index e7f398e..f1cf16d 100644
+--- a/com.unity.pipeline/Editor/Commands/TestCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/TestCommands.cs
+@@ -133,9 +133,10 @@ namespace Unity.Pipeline.Editor.Commands
+         /// Cancel running test execution
+         /// </summary>
+         [CliCommand("cancel_tests", "Cancel running test execution", MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "tests" })]
+-        public static object CancelTests()
++        public static object CancelTests(
++            [CliArg("run_id", "Optional run ID returned by run_tests. Only cancels the matching active run.")] string runId = null)
+         {
+-            return PipelineTestRunner.CancelTests();
++            return PipelineTestRunner.CancelTests(runId);
+         }
+
+         /// <summary>
+diff --git a/com.unity.pipeline/Editor/Testing/PipelineTestRunner.cs b/com.unity.pipeline/Editor/Testing/PipelineTestRunner.cs
+index 6282026..6da63b5 100644
+--- a/com.unity.pipeline/Editor/Testing/PipelineTestRunner.cs
++++ b/com.unity.pipeline/Editor/Testing/PipelineTestRunner.cs
+@@ -882,8 +882,15 @@ namespace Unity.Pipeline.Editor.Testing
+         /// Cancel running tests
+         /// </summary>
+         /// <returns>A status payload confirming cancellation (or that there was nothing to cancel).</returns>
+-        public static object CancelTests()
++        public static object CancelTests(string runId = null)
+         {
++            if (!string.IsNullOrEmpty(runId))
++            {
++                if (s_AsyncRun == null)
++                    return new { status = "no_active_run", runId, message = "No asynchronous test run is active." };
++                if (!string.Equals(s_AsyncRun.runId, runId, StringComparison.Ordinal))
++                    return new { status = "run_mismatch", runId, activeRunId = s_AsyncRun.runId, message = "The requested test run is no longer active." };
++            }
+             if (s_AsyncRun != null)
+             {
+                 if (s_AsyncRun.stopStatus != null)
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 1195afa..6a1ef5a 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.34",
++  "version": "0.6.0-2022.35",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

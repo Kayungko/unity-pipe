@@ -149,9 +149,20 @@ func failedTestSelection(report testRunReport, mode string) (map[string]any, int
 }
 
 func requireExactTestSelection(rt *Runtime) error {
-	raw, err := rt.Client.CommandCatalog("flat", "", "run_tests", true)
+	supported, err := testCommandHasParameter(rt, "run_tests", "exact_selection")
 	if err != nil {
 		return err
+	}
+	if !supported {
+		return protocol.ErrProtocol("the connected Pipeline package does not support exact test selection")
+	}
+	return nil
+}
+
+func testCommandHasParameter(rt *Runtime, commandName, parameterName string) (bool, error) {
+	raw, err := rt.Client.CommandCatalog("flat", "", commandName, true)
+	if err != nil {
+		return false, err
 	}
 	var body struct {
 		Commands []struct {
@@ -161,17 +172,17 @@ func requireExactTestSelection(rt *Runtime) error {
 	}
 	if json.Unmarshal(raw, &body) == nil {
 		for _, command := range body.Commands {
-			if command.Name != "run_tests" {
+			if command.Name != commandName {
 				continue
 			}
 			for _, param := range command.Parameters {
-				if param.Name == "exact_selection" {
-					return nil
+				if param.Name == parameterName {
+					return true, nil
 				}
 			}
 		}
 	}
-	return protocol.ErrProtocol("the connected Pipeline package does not support exact test selection")
+	return false, nil
 }
 
 func reportAffectedTests(plan assetversion.TestImpact) {

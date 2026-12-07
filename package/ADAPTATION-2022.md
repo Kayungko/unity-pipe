@@ -2,7 +2,7 @@
 
 上游基线：`com.unity.pipeline` **0.6.0-exp.1**（Unity Registry tgz，upstream revision `27af91a943315a5702ac7679241399b649d6a20d`），官方要求 Unity 6.0+。扫描证据：`.tmpfiles/upstream-0.6-scan/`（registry `dist-tags.latest` = 0.6.0-exp.1，2026-09-02）。
 
-本仓库 vendored 版本为 **0.6.0-2022.34**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
+本仓库 vendored 版本为 **0.6.0-2022.35**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
 
 版本命名依据：SemVer 比较预发布版本时，纯数字标识符的优先级低于非数字标识符。`2022.2` 低于 `exp.1`。适配包通过 `pkg-install` 写入工程的 `Packages/com.unity.pipeline/`，UPM 使用这个 embedded 包。
 
@@ -46,6 +46,7 @@
 | UGUI 节点局部截图 | `patches/0037-ugui-node-crop.patch` | 从渲染结果按 Image 的屏幕矩形裁切，同一矩形用于替换前后 | 核对 Built-in 和 URP 中遮罩后的像素以及裁切位置 |
 | Player 启动截图等待 | `patches/0038-build-run-scene-readiness.patch` | 按活动场景路径和连续活动帧数控制截图时机，回传计帧起点 | 验证异步场景激活、等待后的 PNG、超时和默认入口 |
 | 严格脚本编译检查 | `patches/0039-strict-script-compilation.patch` | 用 Unity 编译 API 请求全量脚本编译并等待完成 | 验证已有编译缓存时仍回传警告、初次编译失败以及退出 |
+| 异步测试定向取消 | `patches/0040-targeted-test-cancellation.patch` | 在 Editor 主线程比较 Run ID 后取消对应测试 | 验证过期 ID 拒绝、PlayMode 取消回传以及原有无参入口 |
 
 守门：根级 `patches_sync_test.go` 断言「upstream+patches 与 vendored 树的实际差异文件集合」完全登记在 patch 链中——改了 vendored 而不重新生成快照会 fail build（对齐 `recipes_sync_test.go` 的治理模式）。
 

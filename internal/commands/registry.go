@@ -45,6 +45,7 @@ func All() []SubCommand {
 		RecompileCommand(),
 		TestCommand(),
 		TestStatusCommand(),
+		TestCancelCommand(),
 		BuildCommand(),
 		BuildRunCommand(),
 		PreviewCommand(),

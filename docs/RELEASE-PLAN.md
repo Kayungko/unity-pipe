@@ -21,10 +21,10 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.2.5 | 本地候选 `53226c4` 已验收。 | 离线 CLI JSON 命令清单，以及随 CLI 分发、查看和定向安装的 Pipeline Skill。 |
 | v0.2.6 | 本地候选 `e07bc26` 已验收。 | 启动和复用常驻 Editor，并发复用、重载后重连和启动超时恢复。 |
 | v0.2.7 | 本地候选 `2d896ab` 已验收，包含 v0.2.5 和 v0.2.6。 | 按 Run ID 接续 EditMode 和 PlayMode 异步测试，读取失败详情并导出 NUnit XML。 |
+| v0.2.8 | 本地候选 `05fefd5`。 | 独立编译和严格检查，回传编译诊断并记录 Editor 日志。 |
+| v0.2.9 | 本地候选。 | 按 Run ID 定向取消异步测试。 |
 
 - **交付当前候选**。发布获得授权后，先用同一候选提交完成三平台 CI，再合入 `main`。沿用已验收的 Windows CLI 和 UPM，回下载全部 11 个附件核对 SHA256。
-- **独立编译检查**。v0.2.8 候选提供 `compile`，启动临时 batchmode Editor，输出文件、行号和诊断码。`--strict` 做全量脚本编译，使警告在缓存命中时也能被重新检测。验收成功、警告、语法错误、修复和超时回收，保持现有 `--json` 和退出码契约。
-- **按 Run ID 取消测试**。接上已有的 `test --no-wait` 与 `test-status`。验收过期 ID 被拒且新一轮仍正常运行，以及取消后回传对应测试结果。
 
 ## 已发布基线
 
@@ -116,6 +116,8 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.2.5 | 提供本地 CLI 的 JSON 命令清单，并随 CLI 分发同版本的 Pipeline Skill，支持查看和定向安装。 | 在无 Editor、无仓库的目录运行发布版 CLI，按清单构造 `build-run`、`watch test` 和 `preview-batch` 调用，核对类型、默认值和子命令。定向安装到隔离目录并验证 Skill 版本、文件哈希和已有技能。回归 Unity 2022.3.23f1 的实例发现、`--json` 和现有退出码。 |
 | v0.2.6 | `open` 启动或复用指定工程的常驻 Editor，等 Pipeline 就绪后交给后续命令使用。 | 用隔离 Unity 2022.3.23f1 验证冷启动、并发复用、CLI 退出后 Editor 仍可调用、域重载后的脚本回读、启动超时和进程回收。 |
 | v0.2.7 | `test-status` 按 Run ID 读回异步测试，支持等待、失败或计数视图及 NUnit XML。 | 隔离 Unity 2022.3.23f1 的常驻 Editor 中，从另一次 CLI 调用接续同一轮 EditMode 和 PlayMode 测试。验证 PlayMode 域重载、失败、零匹配、等待超时及旧 Run ID 被拒，核对 NUnit 与原有 `test` 回传。 |
+| v0.2.8 | `compile` 在临时 batchmode Editor 中输出脚本诊断，`--strict` 做全量编译。 | 验证正常编译、缓存命中后的警告、语法错误、修复及超时回收，核对 `--json` 和退出码。 |
+| v0.2.9 | `test-cancel` 按 Run ID 取消活跃的异步测试。 | 在隔离 Unity 2022.3.23f1 工程中验证过期 ID 被拒且新一轮仍通过、取消 PlayMode 后按同一 ID 读到退出码 `22`、旧包拒绝和原有不带 ID 的命令兼容。用传输测试验证回执丢失时的单次请求。 |
 
 ### Scene Preview 可行性记录
 

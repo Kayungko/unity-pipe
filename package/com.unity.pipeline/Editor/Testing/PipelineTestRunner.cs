@@ -882,8 +882,15 @@ namespace Unity.Pipeline.Editor.Testing
         /// Cancel running tests
         /// </summary>
         /// <returns>A status payload confirming cancellation (or that there was nothing to cancel).</returns>
-        public static object CancelTests()
+        public static object CancelTests(string runId = null)
         {
+            if (!string.IsNullOrEmpty(runId))
+            {
+                if (s_AsyncRun == null)
+                    return new { status = "no_active_run", runId, message = "No asynchronous test run is active." };
+                if (!string.Equals(s_AsyncRun.runId, runId, StringComparison.Ordinal))
+                    return new { status = "run_mismatch", runId, activeRunId = s_AsyncRun.runId, message = "The requested test run is no longer active." };
+            }
             if (s_AsyncRun != null)
             {
                 if (s_AsyncRun.stopStatus != null)

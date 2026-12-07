@@ -115,6 +115,8 @@ upipe test-status --project-path "D:/Projects/MyGame" --run-id $job.data.result.
 
 `test-status` 默认读一次状态，`--wait` 等当前 Run ID 完成。测试失败返回 `20`，取消返回 `22`，等待超时返回 `21`，Unity 内的测试可继续运行。失败详情在 `error.data`，已完成的测试可用 `--nunit` 导出完整报告。按需加 `--require-match` 把零匹配作为失败。Editor 仅保留当前或最近一次报告，新一轮开始后旧 Run ID 会被拒绝。
 
+用 `upipe test-cancel --project-path "D:/Projects/MyGame" --run-id $job.data.result.runId --json` 请求取消该轮测试，需要 Pipeline `0.6.0-2022.35` 或以上。确认回执返回 `0`，接着用 `test-status` 读取该轮的取消状态和退出码 `22`。过期 ID 或没有活跃测试时返回 `20`，详情见 `error.data`。如果回执丢失，用原 ID 查询状态。
+
 ### 启动常驻 Editor
 
 ```powershell
