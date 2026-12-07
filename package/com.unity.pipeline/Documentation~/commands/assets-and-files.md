@@ -1,6 +1,18 @@
 # Asset & file commands
 
-Commands for creating, importing, moving, copying, renaming, deleting and finding project assets, plus folder and text-file operations. Every agent-supplied path is funnelled through the authoring-root sandbox (it rejects `../` and out-of-project writes); destructive or overwriting operations require `confirm=true` and support `dry_run`. AssetDatabase create/move/copy/rename/delete are not part of Unity's Undo system.
+Commands for creating, importing, moving, copying, renaming, deleting and finding project assets, plus folder and text-file operations. Project asset paths resolve under the authoring root. Destructive or overwriting authoring operations require `confirm=true` and support `dry_run`. AssetDatabase create/move/copy/rename/delete are outside Unity's Undo system.
+
+### `export_asset_package`
+
+Export saved assets or folders as a Unity asset package. Folder contents are recursive.
+
+| Parameter | Required | Default | Description |
+|-----------|----------|---------|-------------|
+| `assets` | yes | – | Array of asset or folder paths under the authoring root. |
+| `output` | yes | – | Absolute path to a new `.unitypackage` file. Its parent directory must exist. |
+| `include_dependencies` | no | `false` | Ask Unity to include dependencies. The resulting archive may contain `Packages/` entries. |
+
+**Returns** the output `path`, `bytes`, selected `assets`, and `includeDependencies`. The CLI command `asset-package-inspect` lists the actual archive contents offline.
 
 ### `create_asset`
 Create a new ScriptableObject (or other UnityEngine.Object) asset of the given type at a path under the authoring root.

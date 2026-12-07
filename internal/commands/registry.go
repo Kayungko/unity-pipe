@@ -51,6 +51,8 @@ func All() []SubCommand {
 		PreviewCommand(),
 		PreviewBatchCommand(),
 		AuditCommand(),
+		AssetPackageInspectCommand(),
+		AssetPackageExportCommand(),
 		AssetGUIDCommand(),
 		AssetRefsCommand(),
 		AssetCheckCommand(),

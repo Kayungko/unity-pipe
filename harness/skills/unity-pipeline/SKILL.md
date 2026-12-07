@@ -170,6 +170,8 @@ Jobs do not survive a domain reload. Cancel body field is `id` (not `jobId`).
 
 ## 5. Project audit (Editor)
 
+Use `upipe asset-package-inspect --file <file.unitypackage> --json` to list stored paths, GUIDs, metadata presence, and SHA256 without Unity. Use `upipe asset-package-export --asset Assets/Path --output <new.unitypackage> --project-path <project> --json` with a running Editor and UPM `0.6.0-2022.36` or later. Repeat `--asset` for multiple roots. Add `--include-dependencies` when the output should include references, then inspect the actual package for its contents and any `Packages/` entries.
+
 ```powershell
 upipe audit                 # triggers audit, polls audit_status until terminal
 upipe audit --categories Code,Texture --output Temp/pipeline-audit.csv

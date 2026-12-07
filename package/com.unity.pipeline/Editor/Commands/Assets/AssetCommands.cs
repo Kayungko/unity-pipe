@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using Unity.Pipeline.Commands;
 using Unity.Pipeline.Editor.Authoring;
 using Unity.Pipeline.Models;
+#if UNITY_EDITOR
 using UnityEditor;
+#endif
 using UnityEngine;
 using Object = UnityEngine.Object;
 #if !UNITY_6000_0_OR_NEWER
@@ -32,6 +35,65 @@ namespace Unity.Pipeline.Editor.Commands.Assets
     /// </summary>
     static class AssetCommands
     {
+#if UNITY_EDITOR
+        [CliCommand("export_asset_package", "Export saved Unity assets to a new .unitypackage file.",
+            MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "assets" })]
+        public static PipelineCommandResult ExportAssetPackage(
+            [CliArg("assets", "Saved asset or folder paths; folder contents are exported recursively.", Required = true)] string[] assets,
+            [CliArg("output", "Absolute path to a new .unitypackage file.", Required = true)] string output,
+            [CliArg("include_dependencies", "Include Unity asset dependencies.")] bool includeDependencies = false)
+        {
+            if (assets == null || assets.Length == 0 || !Path.IsPathRooted(output) ||
+                !string.Equals(Path.GetExtension(output), ".unitypackage", StringComparison.OrdinalIgnoreCase))
+                return PipelineCommandResult.Fail("Provide saved assets and an absolute .unitypackage output path", new { stage = "validate" });
+
+            var selection = new List<string>();
+            foreach (var asset in assets)
+            {
+                var path = ProjectPaths.Resolve(asset, out var error);
+                if (path == null)
+                    return PipelineCommandResult.Fail(error, new { stage = "validate", asset });
+                if (!AssetDatabase.IsValidFolder(path) &&
+                    string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.OnlyExistingAssets)))
+                    return PipelineCommandResult.Fail("Saved asset or folder was not found", new { stage = "validate", asset = path });
+                if (!selection.Contains(path))
+                    selection.Add(path);
+            }
+
+            string staging = null;
+            var stage = "output";
+            try
+            {
+                var destination = Path.GetFullPath(output);
+                var parent = Path.GetDirectoryName(destination);
+                if (!Directory.Exists(parent) || File.Exists(destination) || Directory.Exists(destination))
+                    return PipelineCommandResult.Fail("Output file must be new and its parent must already exist",
+                        new { stage, path = destination });
+                staging = Path.Combine(parent, ".upipe-export-" + Guid.NewGuid().ToString("N") + ".unitypackage");
+                var options = ExportPackageOptions.Recurse;
+                if (includeDependencies)
+                    options |= ExportPackageOptions.IncludeDependencies;
+                stage = "export";
+                AssetDatabase.ExportPackage(selection.ToArray(), staging, options);
+                var size = new FileInfo(staging).Length;
+                if (size == 0)
+                    return PipelineCommandResult.Fail("Unity produced an empty package", new { stage });
+                stage = "output";
+                File.Move(staging, destination);
+                return PipelineCommandResult.Succeed(new { path = destination, bytes = size, assets = selection, includeDependencies });
+            }
+            catch (Exception ex)
+            {
+                return PipelineCommandResult.Fail(ex.Message, new { stage, path = output });
+            }
+            finally
+            {
+                if (staging != null && File.Exists(staging))
+                    File.Delete(staging);
+            }
+        }
+#endif
+
         [CliCommand("create_asset", "Create a new ScriptableObject (or other UnityEngine.Object) asset of the given type at a path under the authoring root.", Tags = new[] { "assets" })]
         public static AuthoringResult CreateAsset(
             [CliArg("path", "Asset path relative to the authoring root, including extension (e.g. Data/Config.asset or Materials/Wall.mat). The Assets/ prefix is optional.", Required = true)] string path,

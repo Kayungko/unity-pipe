@@ -1,0 +1,121 @@
+diff --git a/com.unity.pipeline/Documentation~/commands/assets-and-files.md b/com.unity.pipeline/Documentation~/commands/assets-and-files.md
+index 50ee6f0..665513b 100644
+--- a/com.unity.pipeline/Documentation~/commands/assets-and-files.md
++++ b/com.unity.pipeline/Documentation~/commands/assets-and-files.md
+@@ -1,6 +1,18 @@
+ # Asset & file commands
+
+-Commands for creating, importing, moving, copying, renaming, deleting and finding project assets, plus folder and text-file operations. Every agent-supplied path is funnelled through the authoring-root sandbox (it rejects `../` and out-of-project writes); destructive or overwriting operations require `confirm=true` and support `dry_run`. AssetDatabase create/move/copy/rename/delete are not part of Unity's Undo system.
++Commands for creating, importing, moving, copying, renaming, deleting and finding project assets, plus folder and text-file operations. Project asset paths resolve under the authoring root. Destructive or overwriting authoring operations require `confirm=true` and support `dry_run`. AssetDatabase create/move/copy/rename/delete are outside Unity's Undo system.
++
++### `export_asset_package`
++
++Export saved assets or folders as a Unity asset package. Folder contents are recursive.
++
++| Parameter | Required | Default | Description |
++|-----------|----------|---------|-------------|
++| `assets` | yes | – | Array of asset or folder paths under the authoring root. |
++| `output` | yes | – | Absolute path to a new `.unitypackage` file. Its parent directory must exist. |
++| `include_dependencies` | no | `false` | Ask Unity to include dependencies. The resulting archive may contain `Packages/` entries. |
++
++**Returns** the output `path`, `bytes`, selected `assets`, and `includeDependencies`. The CLI command `asset-package-inspect` lists the actual archive contents offline.
+
+ ### `create_asset`
+ Create a new ScriptableObject (or other UnityEngine.Object) asset of the given type at a path under the authoring root.
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/AssetCommands.cs b/com.unity.pipeline/Editor/Commands/Assets/AssetCommands.cs
+index c007c00..790171d 100644
+--- a/com.unity.pipeline/Editor/Commands/Assets/AssetCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Assets/AssetCommands.cs
+@@ -1,10 +1,13 @@
+ using System;
++using System.Collections.Generic;
+ using System.IO;
+ using System.Reflection;
+ using Unity.Pipeline.Commands;
+ using Unity.Pipeline.Editor.Authoring;
+ using Unity.Pipeline.Models;
++#if UNITY_EDITOR
+ using UnityEditor;
++#endif
+ using UnityEngine;
+ using Object = UnityEngine.Object;
+ #if !UNITY_6000_0_OR_NEWER
+@@ -32,6 +35,65 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+     /// </summary>
+     static class AssetCommands
+     {
++#if UNITY_EDITOR
++        [CliCommand("export_asset_package", "Export saved Unity assets to a new .unitypackage file.",
++            MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "assets" })]
++        public static PipelineCommandResult ExportAssetPackage(
++            [CliArg("assets", "Saved asset or folder paths; folder contents are exported recursively.", Required = true)] string[] assets,
++            [CliArg("output", "Absolute path to a new .unitypackage file.", Required = true)] string output,
++            [CliArg("include_dependencies", "Include Unity asset dependencies.")] bool includeDependencies = false)
++        {
++            if (assets == null || assets.Length == 0 || !Path.IsPathRooted(output) ||
++                !string.Equals(Path.GetExtension(output), ".unitypackage", StringComparison.OrdinalIgnoreCase))
++                return PipelineCommandResult.Fail("Provide saved assets and an absolute .unitypackage output path", new { stage = "validate" });
++
++            var selection = new List<string>();
++            foreach (var asset in assets)
++            {
++                var path = ProjectPaths.Resolve(asset, out var error);
++                if (path == null)
++                    return PipelineCommandResult.Fail(error, new { stage = "validate", asset });
++                if (!AssetDatabase.IsValidFolder(path) &&
++                    string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.OnlyExistingAssets)))
++                    return PipelineCommandResult.Fail("Saved asset or folder was not found", new { stage = "validate", asset = path });
++                if (!selection.Contains(path))
++                    selection.Add(path);
++            }
++
++            string staging = null;
++            var stage = "output";
++            try
++            {
++                var destination = Path.GetFullPath(output);
++                var parent = Path.GetDirectoryName(destination);
++                if (!Directory.Exists(parent) || File.Exists(destination) || Directory.Exists(destination))
++                    return PipelineCommandResult.Fail("Output file must be new and its parent must already exist",
++                        new { stage, path = destination });
++                staging = Path.Combine(parent, ".upipe-export-" + Guid.NewGuid().ToString("N") + ".unitypackage");
++                var options = ExportPackageOptions.Recurse;
++                if (includeDependencies)
++                    options |= ExportPackageOptions.IncludeDependencies;
++                stage = "export";
++                AssetDatabase.ExportPackage(selection.ToArray(), staging, options);
++                var size = new FileInfo(staging).Length;
++                if (size == 0)
++                    return PipelineCommandResult.Fail("Unity produced an empty package", new { stage });
++                stage = "output";
++                File.Move(staging, destination);
++                return PipelineCommandResult.Succeed(new { path = destination, bytes = size, assets = selection, includeDependencies });
++            }
++            catch (Exception ex)
++            {
++                return PipelineCommandResult.Fail(ex.Message, new { stage, path = output });
++            }
++            finally
++            {
++                if (staging != null && File.Exists(staging))
++                    File.Delete(staging);
++            }
++        }
++#endif
++
+         [CliCommand("create_asset", "Create a new ScriptableObject (or other UnityEngine.Object) asset of the given type at a path under the authoring root.", Tags = new[] { "assets" })]
+         public static AuthoringResult CreateAsset(
+             [CliArg("path", "Asset path relative to the authoring root, including extension (e.g. Data/Config.asset or Materials/Wall.mat). The Assets/ prefix is optional.", Required = true)] string path,
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 6a1ef5a..d120678 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.35",
++  "version": "0.6.0-2022.36",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

@@ -13,18 +13,17 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 
 选择补丁版内容时，优先处理当前里程碑缺少的能力、影响使用的回归和待验收的路径。补丁号和交付顺序按实际进展确定，里程碑以完成标准为准。GPU 计数器继续暂缓，恢复前先验证开发 Player 能稳定采样，并核对计量单位、零值和缺测。Project Service 云端预览和云构建单独评估。Unity 验收使用隔离工程，按 `AGENTS.md` 归档与清理，SGAME 保持现状。
 
-### 当前进度与 v0.2 待办
+### 当前进度与 v0.3 开发顺序
 
 | 版本 | 状态 | 已完成的能力 |
 | --- | --- | --- |
-| v0.2.4 | 已发布，当前 Latest，发布提交 `ae620d9`。`main` 随后合入 Skill 文档 `9c699af`。 | 包含 v0.2.2、v0.2.3 的构建后启动、启动场景截图、UGUI 局部裁切与离线报告，以及场景就绪和帧数等待。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.4) |
-| v0.2.5 | 本地候选 `53226c4` 已验收。 | 离线 CLI JSON 命令清单，以及随 CLI 分发、查看和定向安装的 Pipeline Skill。 |
-| v0.2.6 | 本地候选 `e07bc26` 已验收。 | 启动和复用常驻 Editor，并发复用、重载后重连和启动超时恢复。 |
-| v0.2.7 | 本地候选 `2d896ab` 已验收，包含 v0.2.5 和 v0.2.6。 | 按 Run ID 接续 EditMode 和 PlayMode 异步测试，读取失败详情并导出 NUnit XML。 |
-| v0.2.8 | 本地候选 `05fefd5`。 | 独立编译和严格检查，回传编译诊断并记录 Editor 日志。 |
-| v0.2.9 | 本地候选。 | 按 Run ID 定向取消异步测试。 |
+| v0.2.4 | 已发布，提交 `ae620d9`。 | 包含构建后启动、UGUI 局部裁切、离线报告及启动场景和帧数等待。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.4) |
+| v0.2.9 | 已发布，当前 Latest，提交 `571f594`，包含 v0.2.5 至 v0.2.8。 | CLI JSON 命令清单、随 CLI 分发的 Pipeline Skill、常驻 Editor 启动与复用、按 Run ID 查询和取消测试、NUnit 导出及独立编译。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.9) |
+| v0.3.0 | 本地候选。 | 离线查看和导出 `.unitypackage`，按 GUID 并列呈现资产、文件夹和元数据。 |
 
-- **交付当前候选**。发布获得授权后，先用同一候选提交完成三平台 CI，再合入 `main`。沿用已验收的 Windows CLI 和 UPM，回下载全部 11 个附件核对 SHA256。
+1. **查看和导出资产包**。用隔离 Unity 2022.3.23f1 的嵌套 UGUI Prefab 导出，核对 GUID、跨目录 Sprite、依赖开关、同名文件保护以及关闭 Editor 后的检查。损坏包须返回结构化失败。
+2. **导入预检和导入**。在另一隔离工程识别同路径不同 GUID、同 GUID 不同路径和 `Packages/` 依赖。核对导入后快照、GUID 及引用，验收拒绝时项目无变更。
+3. **资产到视觉报告**。在目标隔离工程修改导入的 Prefab，保存并重载后使用本地预览 Player 生成前后截图和可迁移的离线报告。
 
 ## 已发布基线
 

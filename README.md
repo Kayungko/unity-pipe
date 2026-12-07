@@ -117,6 +117,15 @@ upipe test-status --project-path "D:/Projects/MyGame" --run-id $job.data.result.
 
 用 `upipe test-cancel --project-path "D:/Projects/MyGame" --run-id $job.data.result.runId --json` 请求取消该轮测试，需要 Pipeline `0.6.0-2022.35` 或以上。确认回执返回 `0`，接着用 `test-status` 读取该轮的取消状态和退出码 `22`。过期 ID 或没有活跃测试时返回 `20`，详情见 `error.data`。如果回执丢失，用原 ID 查询状态。
 
+### 检查和导出 Unity 资产包
+
+```powershell
+upipe asset-package-export --project-path "D:/Projects/MyGame" --asset Assets/UI/Card.prefab --include-dependencies --output "D:/Results/Card.unitypackage" --json
+upipe asset-package-inspect --file "D:/Results/Card.unitypackage" --json
+```
+
+导出使用运行中的 Editor 和 Pipeline `0.6.0-2022.36`。可重复传入 `--asset`，文件夹按递归导出。使用 `--include-dependencies` 时，由 Unity 决定打包的依赖，结果可能包含 `Packages/` 条目。输出文件须是新文件，父目录须已存在。离线检查列出包内路径、GUID、文件或文件夹、内容字节数、元数据状态，以及包大小和 SHA256，可在关闭 Editor 后运行。
+
 ### 启动常驻 Editor
 
 ```powershell

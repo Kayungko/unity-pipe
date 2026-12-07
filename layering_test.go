@@ -20,10 +20,11 @@ import (
 var allowed = map[string]map[string]bool{
 	"assetversion": {"assetversion": true},
 	"cli":          {"cli": true, "commands": true, "options": true, "protocol": true, "transport": true},
-	"commands":     {"commands": true, "options": true, "protocol": true, "assetversion": true},
+	"commands":     {"commands": true, "options": true, "protocol": true, "assetversion": true, "unitypackage": true},
 	"options":      {"options": true},
 	"protocol":     {"protocol": true},
 	"transport":    {"transport": true, "protocol": true},
+	"unitypackage": {"unitypackage": true},
 }
 
 func TestLayering(t *testing.T) {
