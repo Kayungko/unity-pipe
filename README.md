@@ -126,6 +126,13 @@ upipe asset-package-inspect --file "D:/Results/Card.unitypackage" --json
 
 导出使用运行中的 Editor 和 Pipeline `0.6.0-2022.36`。可重复传入 `--asset`，文件夹按递归导出。使用 `--include-dependencies` 时，由 Unity 决定打包的依赖，结果可能包含 `Packages/` 条目。输出文件须是新文件，父目录须已存在。离线检查列出包内路径、GUID、文件或文件夹、内容字节数、元数据状态，以及包大小和 SHA256，可在关闭 Editor 后运行。
 
+```powershell
+upipe asset-package-import --project-path "D:/Projects/Target" --file "D:/Results/Card.unitypackage" --json
+upipe asset-package-import --project-path "D:/Projects/Target" --file "D:/Results/Card.unitypackage" --confirm --json
+```
+
+导入需要 Pipeline `0.6.0-2022.37`。默认仅读目标工程，回传包 SHA256、资产与 UPM 依赖。遇到同路径不同 GUID、同 GUID 不同路径或包内列出的 UPM 资产无法在目标工程匹配时，返回 `20`，原因见 `error.data.issues`。`--confirm` 在导入前再次预检，交给 Unity 的内容仅含 `Assets/` 条目。UPM 依赖须已安装，结果会记录匹配的版本。导入完成后回读目标路径和 GUID。同路径且同 GUID 的资产按 Unity 原生行为更新。
+
 ### 启动常驻 Editor
 
 ```powershell

@@ -2,6 +2,8 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
+	"math"
 	"path/filepath"
 	"strings"
 
@@ -71,6 +73,55 @@ func AssetPackageExportCommand() SubCommand {
 			})
 			if err != nil {
 				return nil, err
+			}
+			return protocol.UnwrapJSONString(reply.Result), nil
+		},
+	}
+}
+
+func AssetPackageImportCommand() SubCommand {
+	return SubCommand{
+		Name:     "asset-package-import",
+		Synopsis: "preflight a .unitypackage against a Unity project: upipe asset-package-import --file FILE [--confirm]",
+		Run: func(rt *Runtime, args []string) (any, error) {
+			flags := newFlagSet("upipe asset-package-import")
+			file := flags.String("file", "", "path to the .unitypackage file")
+			confirm := flags.Bool("confirm", false, "import after rechecking the target; default is read-only preflight")
+			attachShared(flags, rt.Opts)
+			rest, err := parseArgs(flags, args)
+			if err != nil {
+				return nil, usageErr("asset-package-import: " + err.Error())
+			}
+			if len(rest) != 0 || !strings.EqualFold(filepath.Ext(*file), ".unitypackage") || rt.Opts.Timeout < 0 {
+				return nil, usageErr("asset-package-import: provide a .unitypackage --file and a non-negative --timeout")
+			}
+			name, err := filepath.Abs(*file)
+			if err != nil {
+				return nil, usageErr("asset-package-import: invalid --file")
+			}
+			// Preflight and import execute together inside Unity. Issue the write
+			// only once; a lost receipt can follow a completed import.
+			params := map[string]any{"file": name, "confirm": *confirm}
+			if rt.Opts.Timeout > 0 {
+				params["timeout_ms"] = max(int64(1), min(rt.Opts.Timeout.Milliseconds(), int64(math.MaxInt32)))
+			}
+			reply, err := rt.Client.Exec("import_asset_package", protocol.ExecOptions{
+				Parameters: params,
+				Timeout:    rt.Opts.Timeout,
+			})
+			if err != nil {
+				failure := protocol.AsUpipeError(err)
+				if raw, ok := failure.Data.(json.RawMessage); ok {
+					var result struct {
+						Status string `json:"status"`
+					}
+					if json.Unmarshal(raw, &result) == nil && result.Status == "timed_out" {
+						timeout := protocol.ErrTimeout(failure.Message)
+						timeout.Retryable, timeout.Data = false, raw
+						return nil, timeout
+					}
+				}
+				return nil, failure
 			}
 			return protocol.UnwrapJSONString(reply.Result), nil
 		},

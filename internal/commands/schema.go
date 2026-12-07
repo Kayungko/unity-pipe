@@ -152,7 +152,7 @@ func requiredCLIFlag(command, flag string) bool {
 	switch command {
 	case "test-status", "test-cancel":
 		return flag == "run-id"
-	case "asset-package-inspect":
+	case "asset-package-inspect", "asset-package-import":
 		return flag == "file"
 	case "asset-package-export":
 		return flag == "asset" || flag == "output"

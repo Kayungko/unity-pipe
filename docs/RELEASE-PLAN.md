@@ -20,6 +20,7 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.2.4 | 已发布，提交 `ae620d9`。 | 包含构建后启动、UGUI 局部裁切、离线报告及启动场景和帧数等待。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.4) |
 | v0.2.9 | 已发布，当前 Latest，提交 `571f594`，包含 v0.2.5 至 v0.2.8。 | CLI JSON 命令清单、随 CLI 分发的 Pipeline Skill、常驻 Editor 启动与复用、按 Run ID 查询和取消测试、NUnit 导出及独立编译。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.9) |
 | v0.3.0 | 本地候选。 | 离线查看和导出 `.unitypackage`，按 GUID 并列呈现资产、文件夹和元数据。 |
+| v0.3.1 | 本地候选。 | 在目标工程预检同路径不同 GUID、同 GUID 不同路径和 UPM 依赖，通过后导入并回读 GUID。 |
 
 1. **查看和导出资产包**。用隔离 Unity 2022.3.23f1 的嵌套 UGUI Prefab 导出，核对 GUID、跨目录 Sprite、依赖开关、同名文件保护以及关闭 Editor 后的检查。损坏包须返回结构化失败。
 2. **导入预检和导入**。在另一隔离工程识别同路径不同 GUID、同 GUID 不同路径和 `Packages/` 依赖。核对导入后快照、GUID 及引用，验收拒绝时项目无变更。

@@ -14,6 +14,18 @@ Export saved assets or folders as a Unity asset package. Folder contents are rec
 
 **Returns** the output `path`, `bytes`, selected `assets`, and `includeDependencies`. The CLI command `asset-package-inspect` lists the actual archive contents offline.
 
+### `import_asset_package`
+
+Preflight a Unity asset package against the current project. Pass `confirm=true` to rerun preflight and import. GUIDs must match both the package metadata and the target path mapping. The command checks the installed package and asset GUID for every `Packages/` entry and hands only `Assets/` entries to Unity.
+
+| Parameter | Required | Default | Description |
+|-----------|----------|---------|-------------|
+| `file` | yes | – | Absolute path to a local `.unitypackage` archive. |
+| `confirm` | no | `false` | Apply the import after preflight. |
+| `timeout_ms` | no | `600000` | Wait for Unity's native import completion callback. |
+
+**Returns** status, package SHA256, planned assets, and installed dependencies. Failed preflight returns `blocked` and reports the conflict details. A failure during native import returns `import_failed` and flags that files may already have changed.
+
 ### `create_asset`
 Create a new ScriptableObject (or other UnityEngine.Object) asset of the given type at a path under the authoring root.
 

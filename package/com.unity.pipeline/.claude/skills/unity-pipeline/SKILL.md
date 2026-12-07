@@ -172,6 +172,8 @@ Jobs do not survive a domain reload. Cancel body field is `id` (not `jobId`).
 
 Use `upipe asset-package-inspect --file <file.unitypackage> --json` to list stored paths, GUIDs, metadata presence, and SHA256 without Unity. Use `upipe asset-package-export --asset Assets/Path --output <new.unitypackage> --project-path <project> --json` with a running Editor and UPM `0.6.0-2022.36` or later. Repeat `--asset` for multiple roots. Add `--include-dependencies` when the output should include references, then inspect the actual package for its contents and any `Packages/` entries.
 
+With UPM `0.6.0-2022.37` or later, use `upipe asset-package-import --file <file.unitypackage> --project-path <target-project> --json` for read-only preflight. Review `assets`, `dependencies`, and `error.data.issues` on exit `20`. Add `--confirm` to recheck and import. Install any missing UPM dependency in the target before confirming. After import, verify the serialized references relevant to the user's workflow. Same-path, same-GUID assets follow Unity's normal update behavior.
+
 ```powershell
 upipe audit                 # triggers audit, polls audit_status until terminal
 upipe audit --categories Code,Texture --output Temp/pipeline-audit.csv

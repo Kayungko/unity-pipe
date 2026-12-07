@@ -53,6 +53,7 @@ func All() []SubCommand {
 		AuditCommand(),
 		AssetPackageInspectCommand(),
 		AssetPackageExportCommand(),
+		AssetPackageImportCommand(),
 		AssetGUIDCommand(),
 		AssetRefsCommand(),
 		AssetCheckCommand(),

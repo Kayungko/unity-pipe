@@ -1,0 +1,577 @@
+diff --git a/com.unity.pipeline/Documentation~/commands/assets-and-files.md b/com.unity.pipeline/Documentation~/commands/assets-and-files.md
+index 665513b..4d57577 100644
+--- a/com.unity.pipeline/Documentation~/commands/assets-and-files.md
++++ b/com.unity.pipeline/Documentation~/commands/assets-and-files.md
+@@ -14,6 +14,18 @@ Export saved assets or folders as a Unity asset package. Folder contents are rec
+
+ **Returns** the output `path`, `bytes`, selected `assets`, and `includeDependencies`. The CLI command `asset-package-inspect` lists the actual archive contents offline.
+
++### `import_asset_package`
++
++Preflight a Unity asset package against the current project. Pass `confirm=true` to rerun preflight and import. GUIDs must match both the package metadata and the target path mapping. The command checks the installed package and asset GUID for every `Packages/` entry and hands only `Assets/` entries to Unity.
++
++| Parameter | Required | Default | Description |
++|-----------|----------|---------|-------------|
++| `file` | yes | – | Absolute path to a local `.unitypackage` archive. |
++| `confirm` | no | `false` | Apply the import after preflight. |
++| `timeout_ms` | no | `600000` | Wait for Unity's native import completion callback. |
++
++**Returns** status, package SHA256, planned assets, and installed dependencies. Failed preflight returns `blocked` and reports the conflict details. A failure during native import returns `import_failed` and flags that files may already have changed.
++
+ ### `create_asset`
+ Create a new ScriptableObject (or other UnityEngine.Object) asset of the given type at a path under the authoring root.
+
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/UnityPackageArchive.cs b/com.unity.pipeline/Editor/Commands/Assets/UnityPackageArchive.cs
+new file mode 100644
+index 0000000..2898f2a
+--- /dev/null
++++ b/com.unity.pipeline/Editor/Commands/Assets/UnityPackageArchive.cs
+@@ -0,0 +1,232 @@
++#if UNITY_EDITOR
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.IO.Compression;
++using System.Linq;
++using System.Text;
++using System.Text.RegularExpressions;
++
++namespace Unity.Pipeline.Editor.Commands.Assets
++{
++    // Unity stores short GUID-based tar member names. The actual project paths
++    // are UTF-8 text in pathname members, independent of the tar name encoding.
++    static class UnityPackageArchive
++    {
++        const int BlockSize = 512;
++        static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
++        static readonly Regex MetaGuid = new Regex(@"(?m)^guid:[ \t]*([0-9a-fA-F]{32})[ \t]*\r?$");
++        delegate long VisitMember(Stream stream, string guid, string member, long length, long modifiedTime);
++
++        internal sealed class Entry
++        {
++            public string Guid;
++            public string Path;
++            public bool HasAsset;
++            public bool HasMeta;
++            public string MetaAssetGuid;
++        }
++
++        internal static Entry[] Read(Stream input)
++        {
++            var entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
++            Visit(input, (stream, guid, member, length, _) =>
++            {
++                if (!entries.TryGetValue(guid, out var entry))
++                    entries.Add(guid, entry = new Entry { Guid = guid });
++                switch (member)
++                {
++                    case "pathname":
++                        if (entry.Path != null)
++                            throw new InvalidDataException("Duplicate pathname for GUID " + guid);
++                        entry.Path = ReadText(stream, length, 32 * 1024).TrimEnd('\r', '\n');
++                        return length;
++                    case "asset.meta":
++                        if (entry.HasMeta)
++                            throw new InvalidDataException("Duplicate metadata for GUID " + guid);
++                        entry.HasMeta = true;
++                        // Unity writes the GUID in the metadata header. Importer
++                        // settings below it can be large and need no text decoding.
++                        var prefix = new byte[(int)Math.Min(length, 4096)];
++                        ReadExact(stream, prefix, prefix.Length);
++                        var match = MetaGuid.Match(Encoding.UTF8.GetString(prefix).TrimStart('\uFEFF'));
++                        entry.MetaAssetGuid = match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;
++                        return prefix.Length;
++                    default:
++                        if (entry.HasAsset)
++                            throw new InvalidDataException("Duplicate asset payload for GUID " + guid);
++                        entry.HasAsset = true;
++                        return 0;
++                }
++            });
++            if (entries.Count == 0)
++                throw new InvalidDataException("The archive contains no Unity assets");
++            return entries.Values.OrderBy(entry => entry.Path, StringComparer.Ordinal).ThenBy(entry => entry.Guid).ToArray();
++        }
++
++        internal static void WriteAssets(Stream input, string output, Dictionary<string, string> selected)
++        {
++            using var file = File.Open(output, FileMode.CreateNew);
++            using var gzip = new GZipStream(file, CompressionMode.Compress);
++            var directories = new HashSet<string>();
++            var buffer = new byte[64 * 1024];
++            Visit(input, (stream, guid, member, length, modifiedTime) =>
++            {
++                if (!selected.TryGetValue(guid, out var validatedPath))
++                    return 0;
++                if (directories.Add(guid))
++                    WriteHeader(gzip, guid + "/", 0, (byte)'5', modifiedTime);
++                if (member == "pathname")
++                {
++                    var path = Utf8.GetBytes(validatedPath);
++                    WriteHeader(gzip, guid + "/pathname", path.Length, (byte)'0', modifiedTime);
++                    gzip.Write(path, 0, path.Length);
++                    WritePadding(gzip, buffer, path.Length);
++                    return 0;
++                }
++                WriteHeader(gzip, guid + "/" + member, length, (byte)'0', modifiedTime);
++                Transfer(stream, gzip, buffer, length);
++                WritePadding(gzip, buffer, length);
++                return length;
++            });
++            Array.Clear(buffer, 0, 2 * BlockSize);
++            gzip.Write(buffer, 0, 2 * BlockSize);
++        }
++
++        // Visitors report bytes consumed, and Visit skips the remaining data.
++        static void Visit(Stream input, VisitMember visitor)
++        {
++            input.Position = 0;
++            using var gzip = new GZipStream(input, CompressionMode.Decompress, leaveOpen: true);
++            var header = new byte[BlockSize];
++            var buffer = new byte[64 * 1024];
++            while (true)
++            {
++                ReadExact(gzip, header, BlockSize);
++                if (header.All(value => value == 0))
++                {
++                    ReadExact(gzip, header, BlockSize);
++                    if (header.Any(value => value != 0))
++                        throw new InvalidDataException("Invalid tar end marker");
++                    int count;
++                    while ((count = gzip.Read(buffer, 0, buffer.Length)) != 0)
++                        for (var i = 0; i < count; i++)
++                            if (buffer[i] != 0)
++                                throw new InvalidDataException("Unexpected data after the tar end marker");
++                    return;
++                }
++                if (ReadOctal(header, 148, 8) != Checksum(header))
++                    throw new InvalidDataException("Invalid tar header checksum");
++                var type = header[156];
++                if (type != 0 && type != '0' && type != '5')
++                    throw new InvalidDataException("Unsupported tar entry type in .unitypackage");
++                var size = ReadOctal(header, 124, 12);
++                var name = ReadField(header, 0, 100);
++                var prefix = ReadField(header, 345, 155);
++                if (prefix.Length != 0)
++                    name = prefix + "/" + name;
++                if (name.StartsWith("./", StringComparison.Ordinal))
++                    name = name.Substring(2);
++                var slash = name.IndexOf('/');
++                var member = slash < 0 ? "" : name.Substring(slash + 1);
++                var core = member == "pathname" || member == "asset.meta" || member == "asset";
++                long consumed = 0;
++                if (core)
++                {
++                    var guid = name.Substring(0, slash).ToLowerInvariant();
++                    if (type == '5' || guid.Length != 32 || !Guid.TryParseExact(guid, "N", out _))
++                        throw new InvalidDataException("Invalid core tar entry: " + name);
++                    consumed = visitor(gzip, guid, member, size, ReadOctal(header, 136, 12));
++                }
++                Transfer(gzip, null, buffer, size - consumed + Padding(size));
++            }
++        }
++
++        static void WriteHeader(Stream output, string name, long size, byte type, long modifiedTime)
++        {
++            var header = new byte[BlockSize];
++            Encoding.ASCII.GetBytes(name).CopyTo(header, 0);
++            WriteOctal(header, 100, 8, type == '5' ? 493 : 420);
++            WriteOctal(header, 108, 8, 0);
++            WriteOctal(header, 116, 8, 0);
++            WriteOctal(header, 124, 12, size);
++            WriteOctal(header, 136, 12, modifiedTime);
++            header[156] = type;
++            Encoding.ASCII.GetBytes("ustar\0" + "00").CopyTo(header, 257);
++            WriteOctal(header, 148, 7, Checksum(header));
++            header[155] = (byte)' ';
++            output.Write(header, 0, header.Length);
++        }
++
++        static int Checksum(byte[] header)
++        {
++            var sum = 0;
++            for (var i = 0; i < header.Length; i++)
++                sum += i >= 148 && i < 156 ? 32 : header[i];
++            return sum;
++        }
++
++        static long ReadOctal(byte[] header, int offset, int count)
++        {
++            var field = ReadField(header, offset, count).Trim();
++            if (field.Length == 0 || field.Any(value => value < '0' || value > '7'))
++                throw new InvalidDataException("Invalid tar number");
++            return Convert.ToInt64(field, 8);
++        }
++
++        static void WriteOctal(byte[] header, int offset, int count, long value)
++        {
++            var octal = Convert.ToString(value, 8);
++            if (octal.Length >= count)
++                throw new InvalidDataException("Asset is too large for the Unity package format");
++            Encoding.ASCII.GetBytes(octal.PadLeft(count - 1, '0')).CopyTo(header, offset);
++        }
++
++        static string ReadText(Stream stream, long size, int limit)
++        {
++            if (size <= 0 || size > limit)
++                throw new InvalidDataException("Unity package metadata has an unexpected size");
++            var bytes = new byte[(int)size];
++            ReadExact(stream, bytes, bytes.Length);
++            return Utf8.GetString(bytes).TrimStart('\uFEFF');
++        }
++
++        static string ReadField(byte[] header, int offset, int count)
++        {
++            var end = Array.IndexOf(header, (byte)0, offset, count);
++            return Encoding.ASCII.GetString(header, offset, end < 0 ? count : end - offset);
++        }
++
++        static int Padding(long size) => (int)((BlockSize - size % BlockSize) % BlockSize);
++
++        static void WritePadding(Stream output, byte[] buffer, long size)
++        {
++            var padding = Padding(size);
++            Array.Clear(buffer, 0, padding);
++            output.Write(buffer, 0, padding);
++        }
++
++        static void ReadExact(Stream stream, byte[] buffer, int count)
++        {
++            for (var offset = 0; offset < count;)
++            {
++                var received = stream.Read(buffer, offset, count - offset);
++                if (received == 0)
++                    throw new EndOfStreamException("Incomplete Unity package");
++                offset += received;
++            }
++        }
++
++        static void Transfer(Stream input, Stream output, byte[] buffer, long count)
++        {
++            while (count > 0)
++            {
++                var length = (int)Math.Min(count, buffer.Length);
++                ReadExact(input, buffer, length);
++                output?.Write(buffer, 0, length);
++                count -= length;
++            }
++        }
++    }
++}
++#endif
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/UnityPackageArchive.cs.meta b/com.unity.pipeline/Editor/Commands/Assets/UnityPackageArchive.cs.meta
+new file mode 100644
+index 0000000..591d96c
+--- /dev/null
++++ b/com.unity.pipeline/Editor/Commands/Assets/UnityPackageArchive.cs.meta
+@@ -0,0 +1,11 @@
++fileFormatVersion: 2
++guid: 99afa1afcca805b47985bbe59f3d2fd3
++MonoImporter:
++  externalObjects: {}
++  serializedVersion: 2
++  defaultReferences: []
++  executionOrder: 0
++  icon: {instanceID: 0}
++  userData: 
++  assetBundleName: 
++  assetBundleVariant: 
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/UnityPackageImportCommand.cs b/com.unity.pipeline/Editor/Commands/Assets/UnityPackageImportCommand.cs
+new file mode 100644
+index 0000000..bd19b66
+--- /dev/null
++++ b/com.unity.pipeline/Editor/Commands/Assets/UnityPackageImportCommand.cs
+@@ -0,0 +1,263 @@
++#if UNITY_EDITOR
++using System;
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Security.Cryptography;
++using System.Threading;
++using System.Threading.Tasks;
++using Unity.Pipeline.Commands;
++using Unity.Pipeline.Editor.Authoring;
++using UnityEditor;
++using PackageInfo = UnityEditor.PackageManager.PackageInfo;
++
++namespace Unity.Pipeline.Editor.Commands.Assets
++{
++    static class UnityPackageImportCommand
++    {
++        static bool s_Importing;
++
++        [CliCommand("import_asset_package", "Preflight a .unitypackage against this project; import with confirm=true.",
++            MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "assets/import" })]
++        public static async Task<PipelineCommandResult> Import(
++            [CliArg("file", "Absolute path to the local .unitypackage.", Required = true)] string file,
++            [CliArg("confirm", "Import after preflight. Default is read-only preflight.")] bool confirm = false,
++            [CliArg("timeout_ms", "Budget for the native import completion callback in milliseconds.")] int timeoutMs = 600000)
++        {
++            if (!Path.IsPathRooted(file) || !string.Equals(Path.GetExtension(file), ".unitypackage", StringComparison.OrdinalIgnoreCase))
++                return PipelineCommandResult.Fail("Provide an absolute .unitypackage path", new { stage = "validate" });
++            if (timeoutMs <= 0)
++                return PipelineCommandResult.Fail("timeout_ms must be positive", new { stage = "validate" });
++            if (s_Importing || (confirm && (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling)))
++                return PipelineCommandResult.Fail("Use an idle Editor for package import", new { stage = "preflight", status = "blocked" });
++
++            string staging = null;
++            var attempted = false;
++            try
++            {
++                var source = file;
++                if (confirm)
++                {
++                    staging = Path.Combine(Path.GetTempPath(), "upipe-import-" + Guid.NewGuid().ToString("N"));
++                    Directory.CreateDirectory(staging);
++                    source = Path.Combine(staging, "original.unitypackage");
++                    File.Copy(file, source);
++                }
++                using var input = File.OpenRead(source);
++                using var hasher = SHA256.Create();
++                var sha256 = BitConverter.ToString(hasher.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
++                var entries = UnityPackageArchive.Read(input);
++                var plan = Preflight(entries);
++                if (plan.Issues.Count != 0)
++                    return PipelineCommandResult.Fail("Unity package preflight blocked the import",
++                        new { status = "blocked", stage = "preflight", file, sha256, assets = plan.Assets, dependencies = plan.Dependencies, issues = plan.Issues });
++                if (!confirm)
++                    return PipelineCommandResult.Succeed(new
++                    {
++                        status = "ready", stage = "preflight", file, sha256, assets = plan.Assets, dependencies = plan.Dependencies
++                    });
++
++                var filtered = Path.Combine(staging, "upipe-assets-" + Guid.NewGuid().ToString("N") + ".unitypackage");
++                UnityPackageArchive.WriteAssets(input, filtered, plan.Selected);
++                s_Importing = true;
++                attempted = true;
++                var importError = await ImportAndWait(filtered, timeoutMs);
++                var unverified = entries.Where(entry => plan.Selected.ContainsKey(entry.Guid) &&
++                    (!string.Equals(ExistingGuid(entry.Path), entry.Guid, StringComparison.OrdinalIgnoreCase) ||
++                    !string.Equals(AssetDatabase.GUIDToAssetPath(entry.Guid), entry.Path, StringComparison.Ordinal))).Select(entry => entry.Path).ToArray();
++                if (importError != null || unverified.Length != 0)
++                    return PipelineCommandResult.Fail(importError ?? "Unity did not confirm the imported asset identities",
++                        new { status = "import_failed", stage = "import", file, sha256, unverified, mayHaveChanged = true });
++                return PipelineCommandResult.Succeed(new
++                {
++                    status = "imported", stage = "import", file, sha256, assets = plan.Assets, dependencies = plan.Dependencies
++                });
++            }
++            catch (TimeoutException ex) when (attempted)
++            {
++                return PipelineCommandResult.Fail(ex.Message,
++                    new { status = "timed_out", stage = "import", file, mayHaveChanged = true });
++            }
++            catch (Exception ex)
++            {
++                return PipelineCommandResult.Fail(ex.Message, new
++                {
++                    status = attempted ? "import_failed" : "blocked",
++                    stage = attempted ? "import" : "preflight", file, mayHaveChanged = attempted
++                });
++            }
++            finally
++            {
++                if (attempted)
++                    s_Importing = false;
++                if (staging != null && Directory.Exists(staging))
++                    DeleteStaging(staging);
++            }
++        }
++
++        static async Task<string> ImportAndWait(string archive, int timeoutMs)
++        {
++            var completed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
++            var name = Path.GetFileNameWithoutExtension(archive);
++            bool Matches(string package) => string.Equals(Path.GetFileNameWithoutExtension(package), name, StringComparison.Ordinal);
++            void OnCompleted(string package)
++            {
++                if (Matches(package))
++                    completed.TrySetResult(null);
++            }
++            void OnFailed(string package, string error)
++            {
++                if (Matches(package))
++                    completed.TrySetResult(error ?? "Unity failed to import the package");
++            }
++            void OnCancelled(string package) => OnFailed(package, "Unity cancelled the package import");
++            using var timer = new CancellationTokenSource();
++            var expired = Task.Delay(timeoutMs, timer.Token);
++            AssetDatabase.importPackageCompleted += OnCompleted;
++            AssetDatabase.importPackageFailed += OnFailed;
++            AssetDatabase.importPackageCancelled += OnCancelled;
++            try
++            {
++                // In Unity 2022 this call schedules the actual asset import.
++                AssetDatabase.ImportPackage(archive, interactive: false);
++                if (await Task.WhenAny(completed.Task, expired) != completed.Task)
++                    throw new TimeoutException("Timed out waiting for Unity to complete the package import");
++                return await completed.Task;
++            }
++            finally
++            {
++                timer.Cancel();
++                AssetDatabase.importPackageCompleted -= OnCompleted;
++                AssetDatabase.importPackageFailed -= OnFailed;
++                AssetDatabase.importPackageCancelled -= OnCancelled;
++            }
++        }
++
++        sealed class ImportPlan
++        {
++            public readonly List<object> Issues = new List<object>();
++            public readonly List<object> Dependencies = new List<object>();
++            public readonly List<object> Assets = new List<object>();
++            public readonly Dictionary<string, string> Selected = new Dictionary<string, string>(StringComparer.Ordinal);
++        }
++
++        static ImportPlan Preflight(UnityPackageArchive.Entry[] entries)
++        {
++            var plan = new ImportPlan();
++            var paths = new Dictionary<string, UnityPackageArchive.Entry>(StringComparer.OrdinalIgnoreCase);
++            foreach (var entry in entries)
++            {
++                var path = entry.Path;
++                var guid = entry.Guid;
++                if (!IsProjectPath(path) || !entry.HasMeta || entry.MetaAssetGuid != guid)
++                {
++                    plan.Issues.Add(new { code = "invalid_asset_entry", path, guid, metaGuid = entry.MetaAssetGuid });
++                    continue;
++                }
++                if (paths.ContainsKey(path))
++                {
++                    plan.Issues.Add(new { code = "duplicate_package_path", path, guid, otherGuid = paths[path].Guid });
++                    continue;
++                }
++                paths.Add(path, entry);
++            }
++
++            foreach (var entry in paths.Values)
++            {
++                var path = entry.Path;
++                var guid = entry.Guid;
++                var existingGuid = ExistingGuid(path);
++                if (path.StartsWith("Packages/", StringComparison.Ordinal))
++                {
++                    var package = PackageInfo.FindForAssetPath(path);
++                    var available = package != null && string.Equals(existingGuid, guid, StringComparison.OrdinalIgnoreCase);
++                    plan.Dependencies.Add(new
++                    {
++                        path, guid, package = path.Split('/')[1], installedVersion = package?.version, available, existingGuid
++                    });
++                    if (!available)
++                        plan.Issues.Add(new { code = "upm_dependency_unavailable", path, guid, existingGuid });
++                    continue;
++                }
++                if (ProjectPaths.Resolve(path, out _) != path)
++                {
++                    plan.Issues.Add(new { code = "outside_authoring_root", path, guid });
++                    continue;
++                }
++
++                var mappedPath = AssetDatabase.GUIDToAssetPath(guid);
++                if (!string.IsNullOrEmpty(existingGuid) && !string.Equals(existingGuid, guid, StringComparison.OrdinalIgnoreCase))
++                    plan.Issues.Add(new { code = "path_guid_conflict", path, guid, existingGuid });
++                if (!string.IsNullOrEmpty(mappedPath) && mappedPath != path)
++                    plan.Issues.Add(new { code = "guid_path_conflict", path, guid, existingPath = mappedPath });
++                var blocker = FindFilesystemBlocker(entry, paths, existingGuid);
++                if (blocker != null)
++                    plan.Issues.Add(new { code = "destination_unavailable", path, guid, blocker });
++                plan.Assets.Add(new { path, guid, kind = entry.HasAsset ? "asset" : "folder", existingGuid });
++                plan.Selected.Add(guid, path);
++            }
++            if (plan.Selected.Count == 0 && plan.Issues.Count == 0)
++                plan.Issues.Add(new { code = "no_project_assets" });
++            return plan;
++        }
++
++        static string ExistingGuid(string path) =>
++            AssetDatabase.AssetPathToGUID(path, AssetPathToGUIDOptions.OnlyExistingAssets);
++
++        static string FindFilesystemBlocker(UnityPackageArchive.Entry entry,
++            Dictionary<string, UnityPackageArchive.Entry> paths, string existingGuid)
++        {
++            var relative = entry.Path;
++            var full = Path.Combine(ProjectPaths.ProjectRoot, relative);
++            var file = File.Exists(full);
++            var directory = Directory.Exists(full);
++            if ((file && !entry.HasAsset) || (directory && entry.HasAsset) ||
++                (string.IsNullOrEmpty(existingGuid) && (file || directory || File.Exists(full + ".meta") || Directory.Exists(full + ".meta"))))
++                return relative;
++            // Inspect every ancestor that could redirect Unity's writes or
++            // already be occupied by an asset instead of a folder.
++            while (true)
++            {
++                if (IsLink(full) || IsLink(full + ".meta"))
++                    return relative;
++                var slash = relative.LastIndexOf('/');
++                if (slash < 0)
++                    return null;
++                relative = relative.Substring(0, slash);
++                full = Path.Combine(ProjectPaths.ProjectRoot, relative);
++                if (File.Exists(full) || (!Directory.Exists(full) && File.Exists(full + ".meta")) ||
++                    (paths.TryGetValue(relative, out var ancestor) && ancestor.HasAsset))
++                    return relative;
++            }
++        }
++
++        static bool IsLink(string path)
++        {
++            try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
++            catch (FileNotFoundException) { return false; }
++            catch (DirectoryNotFoundException) { return false; }
++        }
++
++        static bool IsProjectPath(string path)
++        {
++            if (string.IsNullOrEmpty(path) || path.IndexOfAny(new[] { '\\', ':' }) >= 0 ||
++                (!path.StartsWith("Assets/", StringComparison.Ordinal) && !path.StartsWith("Packages/", StringComparison.Ordinal)))
++                return false;
++            var invalid = Path.GetInvalidFileNameChars();
++            return path.Split('/').All(segment => segment.Length != 0 &&
++                !segment.EndsWith(".", StringComparison.Ordinal) && !segment.EndsWith(" ", StringComparison.Ordinal) &&
++                segment.IndexOfAny(invalid) < 0 && !segment.Any(char.IsControl)) &&
++                !path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase);
++        }
++
++        static void DeleteStaging(string staging)
++        {
++            // The directory belongs to this request and contains only staged
++            // files. Unity owns its extracted assets and native working data.
++            foreach (var file in Directory.EnumerateFiles(staging, "*.unitypackage"))
++                File.Delete(file);
++            Directory.Delete(staging);
++        }
++    }
++}
++#endif
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/UnityPackageImportCommand.cs.meta b/com.unity.pipeline/Editor/Commands/Assets/UnityPackageImportCommand.cs.meta
+new file mode 100644
+index 0000000..2ed6e52
+--- /dev/null
++++ b/com.unity.pipeline/Editor/Commands/Assets/UnityPackageImportCommand.cs.meta
+@@ -0,0 +1,11 @@
++fileFormatVersion: 2
++guid: 3b77188071bbc5845ba55e46b64685bd
++MonoImporter:
++  externalObjects: {}
++  serializedVersion: 2
++  defaultReferences: []
++  executionOrder: 0
++  icon: {instanceID: 0}
++  userData: 
++  assetBundleName: 
++  assetBundleVariant: 
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index d120678..1d70ff9 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.36",
++  "version": "0.6.0-2022.37",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",
