@@ -19,12 +19,25 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | --- | --- | --- |
 | v0.2.4 | 已发布，提交 `ae620d9`。 | 包含构建后启动、UGUI 局部裁切、离线报告及启动场景和帧数等待。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.4) |
 | v0.2.9 | 已发布，提交 `571f594`，包含 v0.2.5 至 v0.2.8。 | CLI JSON 命令清单、随 CLI 分发的 Pipeline Skill、常驻 Editor 启动与复用、按 Run ID 查询和取消测试、NUnit 导出及独立编译。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.9) |
-| v0.3.1 | 已发布，当前 Latest，提交 `8449715`，包含 v0.3.0。 | 离线检查和导出 `.unitypackage`，在目标工程预检双向 GUID 冲突和 UPM 依赖，通过后导入并回读 GUID。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.3.1) |
-| v0.3.2 | 本地候选。 | 保存的 Prefab 变更可用本地预览 Player 对照，HTML 离线报告随附实际用于比较的基线。 |
+| v0.3.1 | 已发布，提交 `8449715`，包含 v0.3.0。 | 离线检查和导出 `.unitypackage`，在目标工程预检双向 GUID 冲突和 UPM 依赖，通过后导入并回读 GUID。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.3.1) |
+| v0.3.2 | 已发布，当前 Latest，提交 `885d00a`。 | 保存的 Prefab 变更可用本地预览 Player 对照，HTML 离线报告随附实际用于比较的基线。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.3.2) |
 
 1. **查看和导出资产包**。用隔离 Unity 2022.3.23f1 的嵌套 UGUI Prefab 导出，核对 GUID、跨目录 Sprite、依赖开关、同名文件保护以及关闭 Editor 后的检查。损坏包须返回结构化失败。
 2. **导入预检和导入**。在另一隔离工程识别同路径不同 GUID、同 GUID 不同路径和 `Packages/` 依赖。核对导入后快照、GUID 及引用，验收拒绝时项目无变更。
 3. **资产到视觉报告**。在目标隔离工程修改导入的 Prefab，保存并重载后使用本地预览 Player 生成前后截图和可迁移的离线报告。核对嵌套引用、基线哈希、像素变化、报告移动后的链接以及通过和超阈值两种退出码。
+
+### v0.4 性能诊断首轮验收
+
+以已发布的 CLI v0.3.2 和 UPM `0.6.0-2022.37` 为基线，在隔离 Unity 2022.3.23f1 Windows x64 IL2CPP Development Player 上完成采集、慢帧排序、帧内调用链和 GC 分配诊断。用同一份场景的两次构建复测，每轮取 120 个连续有效帧。模拟列表把每行重算公共索引改成每次刷新计算一次，并复用缓冲区。
+
+| 指标 | 修复前 | 修复后 |
+| --- | ---: | ---: |
+| CPU 帧时间 P95 | 28.32 ms | 8.69 ms |
+| 超过 16.67 ms 的帧 | 20 / 120 | 0 / 120 |
+| GC 分配 P95 | 64.002 MiB | 0 B |
+| 有 GC 数据的帧 | 120 / 120 | 120 / 120 |
+
+修复前第 120 帧可通过 `profiler_frame_paths` 回查 `RefreshList → RebuildIndex → FillIndex`，并通过 `profiler_gc_callstacks` 将 64 次主线程分配定位到 `AllocateScratch()`。修复后代表刷新帧无该分配。隔离验收归档两个原始捕获、运行日志、场景和脚本、帧范围及 SHA256。
 
 ## 已发布基线
 
