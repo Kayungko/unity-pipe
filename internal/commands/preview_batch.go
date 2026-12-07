@@ -286,8 +286,12 @@ func runPreviewBatchCase(ctx context.Context, executable, directory string, budg
 		if target.baseline == "" {
 			continue
 		}
-		diff, err := comparePreviewImages(ctx, target.actual, target.baseline,
-			filepath.Join(directory, target.image+"-diff.png"), item.ChannelTolerance, item.MaxChangedPixels)
+		var baselineSnapshot string
+		if html {
+			baselineSnapshot = filepath.Join(directory, target.image+"-baseline.png")
+		}
+		diff, err := comparePreviewBaseline(ctx, target.actual, target.baseline,
+			filepath.Join(directory, target.image+"-diff.png"), baselineSnapshot, item.ChannelTolerance, item.MaxChangedPixels)
 		diff.Image = target.image
 		if err != nil {
 			diff.Message = err.Error()

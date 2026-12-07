@@ -20,6 +20,11 @@ func TestPreviewBatchHTMLUsesRelativeArtifactLinks(t *testing.T) {
 				LogFile:         filepath.Join(caseDir, "player.log"),
 			},
 			Change: &previewImageDiff{DiffPath: filepath.Join(caseDir, "replacement-diff.png")},
+			Comparisons: []previewImageDiff{{
+				Image: "preview", Baseline: filepath.Join(dir, "..", "reference.png"),
+				BaselineImagePath: filepath.Join(caseDir, "preview-baseline.png"),
+				DiffPath:          filepath.Join(caseDir, "preview-diff.png"),
+			}},
 		}},
 	}
 	if err := writePreviewBatchHTML(dir, report); err != nil {
@@ -33,12 +38,13 @@ func TestPreviewBatchHTMLUsesRelativeArtifactLinks(t *testing.T) {
 	for _, want := range []string{
 		`src="screen/before.png"`, `src="screen/preview.png"`, `src="screen/replacement-diff.png"`,
 		`href="screen/player.log"`, `href="report.json"`, "layout &lt;changed&gt;",
+		`src="screen/preview-baseline.png"`, `href="screen/preview-diff.png"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("HTML does not contain %q", want)
 		}
 	}
-	if strings.Contains(html, dir) {
+	if strings.Contains(html, dir) || strings.Contains(html, "reference.png") {
 		t.Fatal("HTML contains an absolute staging path")
 	}
 }

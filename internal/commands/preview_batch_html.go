@@ -70,6 +70,11 @@ figcaption{margin-top:.3rem}
   {{with asset .LogFile}}<p><a href="{{.}}">Player 日志</a></p>{{end}}
 {{end}}
 <div class="images">
+{{range .Comparisons}}
+  {{$label := "预览基线"}}
+  {{if eq .Image "before"}}{{$label = "替换前基线"}}{{end}}
+  {{with asset .BaselineImagePath}}<figure><a href="{{.}}"><img src="{{.}}" alt="{{$label}}" loading="lazy"></a><figcaption>{{$label}}</figcaption></figure>{{end}}
+{{end}}
 {{with .Preview}}
   {{$after := "预览结果"}}
   {{if .BeforeImagePath}}{{$after = "替换后"}}{{end}}

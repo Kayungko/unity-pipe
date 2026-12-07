@@ -49,9 +49,19 @@ func TestComparePreviewImagesThresholdAndAlpha(t *testing.T) {
 	if highlight != (color.NRGBA{R: 255, B: 255, A: 255}) {
 		t.Fatalf("changed pixel was not highlighted: %v", highlight)
 	}
-	result, err = comparePreviewImages(context.Background(), actual, baseline, filepath.Join(dir, "allowed.png"), 2, 1)
-	if err != nil || result.Status != "match" || result.ChangedPixels != 1 {
+	snapshot := filepath.Join(dir, "copied-baseline.png")
+	result, err = comparePreviewBaseline(context.Background(), actual, baseline, filepath.Join(dir, "allowed.png"), snapshot, 2, 1)
+	if err != nil || result.Status != "match" || result.ChangedPixels != 1 ||
+		result.Baseline != baseline || result.BaselineImagePath != snapshot {
 		t.Fatalf("unexpected permitted comparison: %#v, %v", result, err)
+	}
+	from, err := os.ReadFile(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := os.ReadFile(snapshot)
+	if err != nil || !bytes.Equal(copied, from) {
+		t.Fatalf("baseline snapshot differs from the input: %v", err)
 	}
 	pixels = image.NewNRGBA(image.Rect(0, 0, 65, 64))
 	save(baseline)

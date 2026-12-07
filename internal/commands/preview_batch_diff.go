@@ -3,29 +3,72 @@ package commands
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 )
 
 type previewImageDiff struct {
-	Image            string `json:"image"`
-	Baseline         string `json:"baseline"`
-	Status           string `json:"status"`
-	Message          string `json:"message,omitempty"`
-	DiffPath         string `json:"diffPath,omitempty"`
-	Width            int    `json:"width"`
-	Height           int    `json:"height"`
-	BaselineWidth    int    `json:"baselineWidth"`
-	BaselineHeight   int    `json:"baselineHeight"`
-	TotalPixels      int    `json:"totalPixels"`
-	ChangedPixels    int    `json:"changedPixels"`
-	MaxChannelDelta  int    `json:"maxChannelDelta"`
-	ChannelTolerance int    `json:"channelTolerance"`
-	MaxChangedPixels int    `json:"maxChangedPixels"`
+	Image             string `json:"image"`
+	Baseline          string `json:"baseline"`
+	BaselineImagePath string `json:"baselineImagePath,omitempty"`
+	Status            string `json:"status"`
+	Message           string `json:"message,omitempty"`
+	DiffPath          string `json:"diffPath,omitempty"`
+	Width             int    `json:"width"`
+	Height            int    `json:"height"`
+	BaselineWidth     int    `json:"baselineWidth"`
+	BaselineHeight    int    `json:"baselineHeight"`
+	TotalPixels       int    `json:"totalPixels"`
+	ChangedPixels     int    `json:"changedPixels"`
+	MaxChannelDelta   int    `json:"maxChannelDelta"`
+	ChannelTolerance  int    `json:"channelTolerance"`
+	MaxChangedPixels  int    `json:"maxChangedPixels"`
+}
+
+const previewImageFileLimit = 128 << 20
+
+func comparePreviewBaseline(ctx context.Context, actual, baseline, diffPath, snapshot string, tolerance, budget int) (previewImageDiff, error) {
+	if snapshot == "" {
+		return comparePreviewImages(ctx, actual, baseline, diffPath, tolerance, budget)
+	}
+	if err := copyPreviewBaseline(baseline, snapshot); err != nil {
+		return previewImageDiff{
+			Baseline: baseline, Status: "failed", ChannelTolerance: tolerance, MaxChangedPixels: budget,
+		}, fmt.Errorf("save baseline PNG: %w", err)
+	}
+	result, err := comparePreviewImages(ctx, actual, snapshot, diffPath, tolerance, budget)
+	result.Baseline = baseline
+	if err != nil {
+		return result, errors.Join(err, os.Remove(snapshot))
+	}
+	result.BaselineImagePath = snapshot
+	return result, nil
+}
+
+func copyPreviewBaseline(source, output string) error {
+	input, err := openPreviewImage(source)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	file, err := os.OpenFile(output, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	copied, err := io.Copy(file, io.LimitReader(input, previewImageFileLimit+1))
+	if err == nil && copied > previewImageFileLimit {
+		err = fmt.Errorf("baseline PNG exceeds 128 MiB")
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return errors.Join(err, os.Remove(output))
+	}
+	return nil
 }
 
 func comparePreviewImages(ctx context.Context, actualPath, baselinePath, diffPath string, tolerance, budget int) (previewImageDiff, error) {
@@ -85,18 +128,11 @@ func previewChannelDelta(a, b uint8) int {
 }
 
 func decodePreviewImage(path string) (image.Image, error) {
-	file, err := os.Open(path)
+	file, err := openPreviewImage(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > 128<<20 {
-		return nil, fmt.Errorf("%s must be a regular PNG file of at most 128 MiB", filepath.Base(path))
-	}
 	config, err := png.DecodeConfig(file)
 	if err != nil {
 		return nil, err
@@ -108,4 +144,21 @@ func decodePreviewImage(path string) (image.Image, error) {
 		return nil, err
 	}
 	return png.Decode(file)
+}
+
+func openPreviewImage(path string) (*os.File, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > previewImageFileLimit {
+		file.Close()
+		return nil, fmt.Errorf("%s must be a regular PNG file of at most 128 MiB", filepath.Base(path))
+	}
+	return file, nil
 }
