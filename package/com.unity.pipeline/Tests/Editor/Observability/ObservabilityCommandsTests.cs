@@ -2,6 +2,10 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using Unity.Pipeline.Editor.Commands.Observability;
+using UnityEditor;
+using UnityEditor.Profiling;
+using UnityEditorInternal;
+using UnityEngine.Profiling;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -45,6 +49,30 @@ namespace Unity.Pipeline.Tests.Editor.Observability
                 "Total allocated memory should always be positive at runtime");
             Assert.IsNotNull(stats.Render, "Render stats should be present");
             Assert.IsNotNull(stats.FrameTiming, "Frame timing block should be present");
+        }
+
+        [Test]
+        public void ProfilerGcCallstackMode_ExplicitlySetsAndClearsOnlyGcFlag()
+        {
+            var other = (ProfilerMemoryRecordMode)0x40000000;
+            var enabled = ProfilerCaptureCommands.SelectGcCallstackMode(other, true);
+            Assert.AreEqual(other | ProfilerMemoryRecordMode.GCAlloc, enabled);
+            Assert.AreEqual(other, ProfilerCaptureCommands.SelectGcCallstackMode(enabled, false));
+        }
+
+        [Test]
+        public void ProfilerGcAllocation_WithoutSamplesRequiresActualCounter()
+        {
+            Assert.IsNull(ProfilerCaptureCommands.ResolveGcAllocationBytes(false, 0, null));
+            Assert.AreEqual(0L, ProfilerCaptureCommands.ResolveGcAllocationBytes(false, 0, 0));
+            Assert.AreEqual(128L, ProfilerCaptureCommands.ResolveGcAllocationBytes(false, 0, 128));
+        }
+
+        [Test]
+        public void ProfilerGcAllocation_PreservesSampleTotalAndMissingMetadata()
+        {
+            Assert.AreEqual(256L, ProfilerCaptureCommands.ResolveGcAllocationBytes(true, 256, 1024));
+            Assert.IsNull(ProfilerCaptureCommands.ResolveGcAllocationBytes(true, null, 1024));
         }
 
         [Test]

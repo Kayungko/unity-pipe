@@ -560,6 +560,8 @@ upipe exec profiler_gc_callstacks --set session_id=SESSION_ID --set frame=FRAME 
 
 `profiler_summary` 默认统计整份捕获。可用 `first_frame` 和 `last_frame` 指定含首尾的区间。帧时间超过预算才计入超预算帧，默认预算为 60 FPS 对应的帧时间。中位数和 P95 取升序数据中下标为 `floor((样本数 - 1) × 分位数)` 的值，超预算比例以有效帧为分母。GC 统计用有分配数据的帧计数，整个区间缺少 GC 数据时返回 `null`。
 
+开发候选 UPM `0.6.0-2022.38` 显式应用 `gc_callstacks=true/false` 并恢复录制前模式。对于 summary 与 GC 字节排序，marker 定义存在但没有实际分配样本时，必须有真实帧计数器才可报告数值，否则为 `null`；待实机验证。正式 v0.3.2 仍使用 `0.6.0-2022.37`。
+
 用 `metric=gc_bytes` 按录到的分配字节排序。帧内标记链来自 Profiler 样本树，GC 调用栈来自录制时保存的堆栈，未解析的符号仍带有地址。GC 调用栈需在录制时开启，会增加采样开销。
 
 用 `profiler_threads` 查看某帧的线程 ID 和线程索引。用 `profiler_rank_markers` 汇总含首尾的 1–300 帧，按累计自身耗时排序，同名 marker 按线程分别统计。用 `thread_id` 限定线程，用 `--params '{"exclude_markers":["WaitForJobGroupID"]}'` 排除精确名称。将结果 `peak` 中的 `frame`、`threadIndex` 和 `sampleIndex` 分别传给 `profiler_frame_paths` 的 `frame`、`thread` 和 `sample_index`，即可读回原始标记链。
