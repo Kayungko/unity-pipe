@@ -49,6 +49,7 @@
 | 异步测试定向取消 | `patches/0040-targeted-test-cancellation.patch` | 在 Editor 主线程比较 Run ID 后取消对应测试 | 验证过期 ID 拒绝、PlayMode 取消回传以及原有无参入口 |
 | Unity 资产包导出 | `patches/0041-asset-package-export.patch` | 调用 Unity 2022 原生导出接口，支持多路径、文件夹和依赖 | 核对嵌套 Prefab、跨目录 Sprite 和 GUID，验证同名输出保持原哈希 |
 | Unity 资产包导入 | `patches/0042-asset-package-import.patch` | 在目标 Editor 检查路径、GUID 和已安装的 UPM 依赖，再通过 Unity 原生接口导入并回读 | 用两个隔离工程验收双向冲突、依赖缺失与恢复、拒绝后哈希及嵌套引用 |
+| Profiler 录制与 GC 证据加固 | `patches/0043-profiler-gc-evidence.patch` | 显式设置/恢复 GC 栈录制标志，按帧样本或真实计数器区分零值与缺测 | 待隔离 Unity 2022.3 Editor 与 Windows IL2CPP Player 验证开关、恢复、零值、缺测及跨线程分配 |
 
 守门：根级 `patches_sync_test.go` 断言「upstream+patches 与 vendored 树的实际差异文件集合」完全登记在 patch 链中——改了 vendored 而不重新生成快照会 fail build（对齐 `recipes_sync_test.go` 的治理模式）。
 

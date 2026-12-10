@@ -341,7 +341,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
                 PreviousTarget = ProfilerDriver.connectedProfiler,
                 WasCpuEnabled = ProfilerDriver.IsAreaEnabled(ProfilerArea.CPU),
                 WasMemoryEnabled = ProfilerDriver.IsAreaEnabled(ProfilerArea.Memory),
-                PreviousMemoryMode = gcCallstacks ? ProfilerDriver.memoryRecordMode : (ProfilerMemoryRecordMode?)null
+                PreviousMemoryMode = ProfilerDriver.memoryRecordMode
             };
             s_RecordSaved = false;
             try
@@ -357,8 +357,9 @@ namespace Unity.Pipeline.Editor.Commands.Observability
                 }
                 ProfilerDriver.SetAreaEnabled(ProfilerArea.CPU, true);
                 ProfilerDriver.SetAreaEnabled(ProfilerArea.Memory, true);
-                if (gcCallstacks)
-                    ProfilerDriver.memoryRecordMode |= ProfilerMemoryRecordMode.GCAlloc;
+                ProfilerDriver.memoryRecordMode = SelectGcCallstackMode(ProfilerDriver.memoryRecordMode, gcCallstacks);
+                if (((ProfilerDriver.memoryRecordMode & ProfilerMemoryRecordMode.GCAlloc) != 0) != gcCallstacks)
+                    throw new InvalidOperationException("Unity did not apply the requested GC allocation callstack mode.");
                 ProfilerDriver.ClearAllFrames();
                 ProfilerDriver.enabled = true;
                 EditorApplication.update += UpdateRecording;
@@ -1142,30 +1143,43 @@ namespace Unity.Pipeline.Editor.Commands.Observability
             return data.GetSampleMetadataCount(sample) > 0 ? data.GetSampleMetadataAsLong(sample, 0) : (long?)null;
         }
 
+        internal static ProfilerMemoryRecordMode SelectGcCallstackMode(ProfilerMemoryRecordMode previous, bool enabled)
+        {
+            return enabled ? previous | ProfilerMemoryRecordMode.GCAlloc : previous & ~ProfilerMemoryRecordMode.GCAlloc;
+        }
+
+        // A marker definition alone does not prove that allocation data was captured in this frame.
+        internal static long? ResolveGcAllocationBytes(bool matchedSample, long? sampleBytes, long? counterBytes)
+        {
+            return matchedSample ? sampleBytes : counterBytes;
+        }
+
         static long? SumGcSampleBytes(int frame, UnityEditor.Profiling.RawFrameDataView mainThread)
         {
-            var marker = mainThread.GetMarkerId("GC.Alloc");
-            if (marker < 0)
-                return ReadGcBytes(mainThread);
             long total = 0;
+            var matchedSample = false;
             for (var thread = 0; ; thread++)
             {
                 using (var data = ProfilerDriver.GetRawFrameDataView(frame, thread))
                 {
                     if (!data.valid)
                         break;
+                    var marker = data.GetMarkerId("GC.Alloc");
+                    if (marker < 0)
+                        continue;
                     for (var sample = 0; sample < data.sampleCount; sample++)
                     {
                         if (data.GetSampleMarkerId(sample) != marker)
                             continue;
+                        matchedSample = true;
                         var bytes = GcSampleBytes(data, sample);
-                        if (!bytes.HasValue)
-                            return null;
+                        if (!bytes.HasValue || bytes.Value < 0 || bytes.Value > long.MaxValue - total)
+                            return ResolveGcAllocationBytes(true, null, null);
                         total += bytes.Value;
                     }
                 }
             }
-            return total;
+            return ResolveGcAllocationBytes(matchedSample, total, matchedSample ? null : ReadGcBytes(mainThread));
         }
 
         [CliCommand("profiler_summary", "Summarize CPU frame durations, GC allocations and frame budget over an inclusive frame range.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
