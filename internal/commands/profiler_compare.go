@@ -50,11 +50,13 @@ type profilerSummary struct {
 func ProfilerCompareCommand() SubCommand {
 	return SubCommand{
 		Name: "profiler-compare", NoRuntime: true,
-		Synopsis: "compare two saved profiler_summary JSON reports without Unity: upipe profiler-compare --before FILE --after FILE",
+		Synopsis: "compare saved Profiler reports without Unity: upipe profiler-compare --before FILE --after FILE [--before-markers FILE --after-markers FILE]",
 		Run: func(rt *Runtime, args []string) (any, error) {
 			flags := newFlagSet("upipe profiler-compare")
 			beforePath := flags.String("before", "", "profiler_summary JSON from before the change")
 			afterPath := flags.String("after", "", "profiler_summary JSON from after the change")
+			beforeMarkers := flags.String("before-markers", "", "profiler_rank_markers JSON for the same baseline session and range")
+			afterMarkers := flags.String("after-markers", "", "profiler_rank_markers JSON for the same comparison session and range")
 			attachShared(flags, rt.Opts)
 			rest, err := parseArgs(flags, args)
 			if err != nil {
@@ -62,6 +64,9 @@ func ProfilerCompareCommand() SubCommand {
 			}
 			if len(rest) != 0 || *beforePath == "" || *afterPath == "" {
 				return nil, usageErr("profiler-compare: provide --before and --after")
+			}
+			if (*beforeMarkers == "") != (*afterMarkers == "") {
+				return nil, usageErr("profiler-compare: provide --before-markers and --after-markers together")
 			}
 			before, err := readProfilerSummary(*beforePath)
 			if err != nil {
@@ -71,7 +76,19 @@ func ProfilerCompareCommand() SubCommand {
 			if err != nil {
 				return nil, profilerInputError("after", *afterPath, err)
 			}
-			return compareProfilerSummaries(before, after), nil
+			result := compareProfilerSummaries(before, after)
+			if *beforeMarkers != "" {
+				baseline, err := readProfilerMarkers(*beforeMarkers, before)
+				if err != nil {
+					return nil, profilerInputError("before-markers", *beforeMarkers, err)
+				}
+				current, err := readProfilerMarkers(*afterMarkers, after)
+				if err != nil {
+					return nil, profilerInputError("after-markers", *afterMarkers, err)
+				}
+				result["hotspots"] = compareProfilerMarkers(baseline, current, before.ValidFrames, after.ValidFrames)
+			}
+			return result, nil
 		},
 	}
 }
@@ -79,16 +96,27 @@ func ProfilerCompareCommand() SubCommand {
 func profilerInputError(side, path string, err error) *protocol.UpipeError {
 	return &protocol.UpipeError{
 		Code: protocol.ExitCommandFailed, Kind: "CommandFailed",
-		Message: fmt.Sprintf("read %s profiler summary: %v", side, err),
+		Message: fmt.Sprintf("read %s profiler report: %v", side, err),
 		Data:    map[string]string{"input": side, "path": path},
 	}
 }
 
 func readProfilerSummary(path string) (profilerSummary, error) {
 	var summary profilerSummary
-	content, err := os.ReadFile(path)
+	content, err := readProfilerResult(path, "profiler_summary")
 	if err != nil {
 		return summary, err
+	}
+	if err := json.Unmarshal(content, &summary); err != nil {
+		return summary, err
+	}
+	return summary, validateProfilerSummary(summary)
+}
+
+func readProfilerResult(path, command string) ([]byte, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
 	content = bytes.TrimPrefix(content, []byte{0xef, 0xbb, 0xbf})
 	var envelope struct {
@@ -96,20 +124,17 @@ func readProfilerSummary(path string) (profilerSummary, error) {
 		Data json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(content, &envelope); err != nil {
-		return summary, err
+		return nil, err
 	}
 	if envelope.OK != nil {
 		var exec protocol.ExecResponse
 		if !*envelope.OK || json.Unmarshal(envelope.Data, &exec) != nil ||
-			!exec.Success || exec.Command != "profiler_summary" {
-			return summary, fmt.Errorf("expected a successful upipe exec profiler_summary response")
+			!exec.Success || exec.Command != command {
+			return nil, fmt.Errorf("expected a successful upipe exec %s response", command)
 		}
 		content = protocol.UnwrapJSONString(exec.Result)
 	}
-	if err := json.Unmarshal(content, &summary); err != nil {
-		return summary, err
-	}
-	return summary, validateProfilerSummary(summary)
+	return content, nil
 }
 
 func validateProfilerSummary(summary profilerSummary) error {
@@ -140,7 +165,7 @@ func validateProfilerSummary(summary profilerSummary) error {
 	return nil
 }
 
-func compareProfilerSummaries(before, after profilerSummary) any {
+func compareProfilerSummaries(before, after profilerSummary) map[string]any {
 	sameFrameBudget := before.Budget.FrameBudgetMs == after.Budget.FrameBudgetMs
 	sameValidFrames := before.ValidFrames == after.ValidFrames
 	sameGCFrames := *before.GCFrames == *after.GCFrames

@@ -41,6 +41,8 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 
 v0.4.0 本地候选提供 `profiler-compare`。验收使用上述两份真实 IL2CPP 汇总回放，核对 CPU P95、超预算帧数、GC 分配差值与慢帧编号。补充验证 GC 缺测、预算或有效帧数不一致以及损坏输入。对照阶段可在关闭 Editor 后运行。
 
+v0.4.1 本地候选为 `profiler-compare` 增加可选的热点排名对照。用同一批捕获的 JSON 验收跨进程线程配对、按有效帧归一化、峰值样本回查，以及单侧记录、线程歧义与帧范围不匹配。原有仅对照汇总的调用保留原输出。
+
 ## 已发布基线
 
 **v0.2.1**（2026-12-03，`5340a35`）已发布。隔离 Unity 2022.3.23f1 验证了 `watch test` 的保存合并、NUnit 输出、编译失败恢复和取消回收。三平台 CLI CI 通过，11 个公开附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.1)

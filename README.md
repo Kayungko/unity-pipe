@@ -568,6 +568,14 @@ upipe profiler-compare --before before-summary.json --after after-summary.json -
 
 `delta` 按修复后减修复前计算，并保留两边的帧范围、有效帧数和慢帧编号。预算不同则超预算差值为 `null`。预算相同但有效帧数不同，仍可比较超预算比例的百分点变化。GC 缺测以 `null` 表示，实测零值仍为 `0`。GC 总量差值仅在双方有效 GC 帧数相同时返回。命令成功即返回 `0`，差值可由调用方按自己的阈值判断。
 
+要定位差异来自哪个热点，可一起保存同一会话、同一帧段的 `profiler_rank_markers --json` 结果。
+
+```powershell
+upipe profiler-compare --before before-summary.json --after after-summary.json --before-markers before-markers.json --after-markers after-markers.json --json
+```
+
+热点按 marker 名、线程组和线程名配对，直接比较每个有效帧的调用数、自身耗时和覆盖耗时。按覆盖耗时差的绝对值排序，原始线程 ID 及 `peak.frame`、`peak.threadIndex`、`peak.sampleIndex` 可用于回查 `profiler_frame_paths`。单侧有记录或线程身份有歧义时，保留来源行，`delta` 为 `null`。两次排名应使用相同的筛选条件和 `top`，结果同时记录输入中的匹配项数和实际返回项数。
+
 用 `metric=gc_bytes` 按录到的分配字节排序。帧内标记链来自 Profiler 样本树，GC 调用栈来自录制时保存的堆栈，未解析的符号仍带有地址。GC 调用栈需在录制时开启，会增加采样开销。
 
 用 `profiler_threads` 查看某帧的线程 ID 和线程索引。用 `profiler_rank_markers` 汇总含首尾的 1–300 帧，按累计自身耗时排序，同名 marker 按线程分别统计。用 `thread_id` 限定线程，用 `--params '{"exclude_markers":["WaitForJobGroupID"]}'` 排除精确名称。将结果 `peak` 中的 `frame`、`threadIndex` 和 `sampleIndex` 分别传给 `profiler_frame_paths` 的 `frame`、`thread` 和 `sample_index`，即可读回原始标记链。
