@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"image/png"
 	"os"
@@ -26,7 +27,7 @@ const (
 
 type buildRunResult struct {
 	Stage          string             `json:"stage"`
-	Config         string             `json:"config"`
+	Config         string             `json:"config,omitempty"`
 	OutputDir      string             `json:"outputDirectory"`
 	Build          any                `json:"build,omitempty"`
 	PlayerPath     string             `json:"playerPath,omitempty"`
@@ -61,8 +62,7 @@ func BuildRunCommand() SubCommand {
 			config := flags.String("config", "", "Windows Development build in .upipe/builds.json")
 			output := flags.String("output-dir", "", "new directory for Editor and Player logs and the startup screenshot")
 			playerTimeout := flags.Duration("player-timeout", time.Minute, "budget for Player launch, screenshot and exit")
-			waitForScene := flags.String("wait-for-scene", "", "wait for this Unity scene asset path to become active")
-			settleFrames := flags.Int("settle-frames", 0, "additional frames the scene must remain active before capture")
+			readiness := attachBuildRunReadiness(flags)
 			attachShared(flags, rt.Opts)
 			rest, err := parseArgs(flags, argv)
 			if err != nil {
@@ -77,7 +77,6 @@ func BuildRunCommand() SubCommand {
 			if *playerTimeout <= 0 || rt.Opts.Timeout < 0 {
 				return nil, usageErr("build-run: --player-timeout must be positive and --timeout must be non-negative")
 			}
-			readiness := buildRunReadiness{WaitForScene: *waitForScene, SettleFrames: *settleFrames}
 			if err := readiness.validate(); err != nil {
 				return nil, usageErr("build-run: " + err.Error())
 			}
@@ -101,12 +100,19 @@ func BuildRunCommand() SubCommand {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			result := buildRunResult{Stage: "build", Config: *config, OutputDir: directory}
-			if readiness != (buildRunReadiness{}) {
-				result.Readiness = &readiness
+			if *readiness != (buildRunReadiness{}) {
+				result.Readiness = readiness
 			}
 			return runBuiltPlayer(ctx, rt, *unity, build, result, *playerTimeout)
 		},
 	}
+}
+
+func attachBuildRunReadiness(flags *flag.FlagSet) *buildRunReadiness {
+	readiness := &buildRunReadiness{}
+	flags.StringVar(&readiness.WaitForScene, "wait-for-scene", "", "wait for this Unity scene asset path to become active")
+	flags.IntVar(&readiness.SettleFrames, "settle-frames", 0, "additional frames the scene must remain active before capture")
+	return readiness
 }
 
 func (r buildRunReadiness) validate() error {

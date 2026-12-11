@@ -109,6 +109,16 @@ Windows x64 首版使用 Pipeline `0.6.0-2022.31`。输出目录保存 `editor.l
 
 先进入引导场景的工程可加 `--wait-for-scene Assets/Scenes/Main.unity --settle-frames 5`。Player 等目标场景成为活动场景并连续保持指定帧数，再截取主相机画面。只指定 `--settle-frames` 时，从首个已加载的活动场景开始计帧，切换活动场景时重新计数。回传的 `frame.sceneReadyFrame` 记录本次连续计帧的起点。等待使用同一份 `--player-timeout` 预算，耗尽时保留日志并返回 `21`。这些选项需要 Pipeline `0.6.0-2022.33`。
 
+### 复跑已有 Windows IL2CPP 开发包
+
+`player-run` 接受已有的 Windows x64 IL2CPP Development Player，需要构建中已包含 Pipeline 的启动截图功能。选用 `--wait-for-scene` 或 `--settle-frames` 时，构建需包含 Pipeline `0.6.0-2022.33` 或更高版。
+
+```powershell
+upipe player-run --player-exe "D:/Builds/QA/Game.exe" --output-dir "D:/Results/qa-replay" --wait-for-scene "Assets/Scenes/Main.unity" --settle-frames 8 --timeout 1m --json
+```
+
+每次复跑给一个构建目录之外的新输出目录，留档 `player.log`、`frame.png` 和 `player-result.json`。这里的 `--timeout` 覆盖 Player 启动、等待、截图和退出，无需启动 Editor。缺少 exe、IL2CPP 运行库或数据时返回 `20`，超时与取消分别返回 `21` 和 `22`。可从单个 JSON 信封读取阶段、PID 和已生成的日志路径。
+
 ### 在关闭 Editor 的工程中编译检查
 
 ```powershell
@@ -515,6 +525,7 @@ P4 的 `--shelved` 将指定搁置变更叠加到显式提交基线 `--base` 上
 | `commands --group-by tag` / `help --group <tag> [name]` | 按 tag 浏览或在指定 tag 子树中查找精确命令。也可用 `--group-by package` 按程序集分组 |
 | `build [--dry-run|--confirm] [--no-wait]` | 校验目标、场景和输出路径，或构建 Player 并等待对应的 BuildReport |
 | `build-run --config NAME --output-dir DIR` | 构建并启动 Windows 开发 Player，留存启动场景主相机截图和两份日志 |
+| `player-run --player-exe PATH --output-dir DIR` | 复跑已有 Windows IL2CPP 开发 Player，留下启动截图和 Player 日志 |
 | `dialog` | 从 Editor 读取已识别的模态对话框，主线程被阻塞时也可查询 |
 | `eval "<code>"` / `eval-file <path>` | C# 求值，支持 `await` 和 `--dry-run`。用 `--job` 提交可取消的后台任务 |
 | `recompile [--strict \| --no-wait]` | 触发编译并轮询 `recompile_status` 至终态，可将编译警告作为失败 |

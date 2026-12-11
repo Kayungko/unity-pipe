@@ -59,10 +59,12 @@ v0.4.4 增加 `upipe logs` 和 `--follow`，支持严重级别、初始尾部条
 
 1. 增加 `upipe wait ready`，等待指定 Editor 的冷启动、编译或域重载结束。隔离 Unity 2022.3.23f1 验收编译失败、修复、超时及取消。成功时应能立即执行下一条 Editor 命令。
 2. 增加 `upipe wait test --run-id ID`，复用 `test-status --wait` 按指定 Run ID 读取异步测试终态。验收跨 PlayMode 重载、失败、取消、超时、旧 Run ID 和 NUnit 导出，保留原有 `--json` 单信封和退出码。 [Unity CLI 等待命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands#wait-for-editor-work-to-finish)
-3. 后续补直接复跑已有的 Windows IL2CPP 构建产物，复用启动场景等待、截图和日志。验收重复启动、产物缺失和进程回收。小版本按实测进度安排。
+3. v0.4.6 增加 `upipe player-run`，使用显式 exe 复跑已有 Windows IL2CPP 开发包，复用启动场景等待、截图和日志。隔离工程验收同一产物连续启动、全目录 SHA256 一致、产物缺失提示、超时和取消后的进程回收，以及原 `build-run` 的结果兼容。 [Unity CLI 构建命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands#projects-builds-and-templates)
 4. v1.0 候选在干净 Windows 环境和实际 CI Runner 上，用同一发布包串行验收安装升级、AI Skill、资产预览、测试构建和性能诊断。记录实测平台与 Unity 版本。
 
 ## 已发布基线
+
+**v0.4.5**（2026-12-11，`cfeef29`）已发布。增加 Editor 就绪等待和按 Run ID 接续异步测试。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.4.5)
 
 **v0.4.4**（2026-12-11，`637fc9b`）已发布。新增常驻 Editor Console 快照和实时跟踪，验收了 C# 编译诊断、域重载和会话更换。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.4.4)
 

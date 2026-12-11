@@ -50,6 +50,7 @@ func All() []SubCommand {
 		TestCancelCommand(),
 		BuildCommand(),
 		BuildRunCommand(),
+		PlayerRunCommand(),
 		PreviewCommand(),
 		PreviewBatchCommand(),
 		ProfilerCompareCommand(),

@@ -175,6 +175,8 @@ func requiredCLIFlag(command, flag string) bool {
 		return flag == "project-path" || flag == "unity" || flag == "filter" || flag == "output-dir"
 	case "build-run":
 		return flag == "project-path" || flag == "unity" || flag == "config" || flag == "output-dir"
+	case "player-run":
+		return flag == "player-exe" || flag == "output-dir"
 	case "preview":
 		return flag == "player-exe" || flag == "bundle-dir" || flag == "output-path"
 	case "preview-batch":

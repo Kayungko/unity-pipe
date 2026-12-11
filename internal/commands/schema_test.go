@@ -29,6 +29,8 @@ func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 		{"wait ready", "after-code-load", "integer", -1, false},
 		{"wait test", "run-id", "string", "", true},
 		{"build-run", "settle-frames", "integer", 0, false},
+		{"player-run", "player-exe", "string", "", true},
+		{"player-run", "settle-frames", "integer", 0, false},
 		{"preview-batch", "html", "boolean", false, false},
 		{"run -- preview-pack", "asset", "string", "", true},
 	} {
