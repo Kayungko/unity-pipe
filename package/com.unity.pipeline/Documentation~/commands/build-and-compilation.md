@@ -131,7 +131,10 @@ No parameters.
 ### `recompile`
 Force a script recompile (works while unfocused/minimized). Poll recompile_status for completion.
 
-No parameters.
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `focus` | bool | false | Bring the Editor to the foreground before compiling. |
+| `strict` | bool | false | Compile all scripts in Edit Mode and count compiler warnings as failures. Returns a `runId` for polling. |
 
 **Returns:** `object`
 **Notes:** `MainThreadRequired = true`. Async — poll `recompile_status` until status is `completed` or `up_to_date`. Check `failed` on a completed result and read compiler diagnostics from `errors`. An unchanged project with unresolved compiler errors still reports `completed` with `failed: true`. A successful compile triggers a domain reload.
@@ -139,7 +142,11 @@ No parameters.
 ### `recompile_status`
 Get the status of the last recompile: idle | triggered | compiling | completed | up_to_date.
 
-No parameters.
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `run_id` | string | null | Read the latest retained strict result with the matching Run ID. |
+
+For a strict run, `warnings` contains the compiler message and source file, line, and column. The completed result sets `failed` when the compiler reports errors or warnings.
 
 **Returns:** `string`
 **Notes:** `MainThreadRequired = false`.

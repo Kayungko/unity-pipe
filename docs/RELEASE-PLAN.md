@@ -43,6 +43,10 @@ v0.4.0 本地候选提供 `profiler-compare`。验收使用上述两份真实 IL
 
 v0.4.1 本地候选为 `profiler-compare` 增加可选的热点排名对照。用同一批捕获的 JSON 验收跨进程线程配对、按有效帧归一化、峰值样本回查，以及单侧记录、线程歧义与帧范围不匹配。原有仅对照汇总的调用保留原输出。
 
+### 官方 CLI 1.0 编译能力回移
+
+v0.4.2 回移常驻 Editor 的 `recompile --strict`。验收标准是在隔离 Unity 2022.3.23f1 工程中从未改动的脚本重新检出警告，核对错误与警告的退出码及位置，修复后在同一 Editor 重连。复验普通 `recompile` 和旧包升级提示。 [Unity CLI 命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands)
+
 ## 已发布基线
 
 **v0.2.1**（2026-12-03，`5340a35`）已发布。隔离 Unity 2022.3.23f1 验证了 `watch test` 的保存合并、NUnit 输出、编译失败恢复和取消回收。三平台 CLI CI 通过，11 个公开附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.1)

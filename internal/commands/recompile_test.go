@@ -97,3 +97,41 @@ func TestRecompileFailedStatusIsCommandFailed(t *testing.T) {
 		t.Fatalf("failed status -> exit %d (%s), want ExitCommandFailed", ue.Code, ue.Kind)
 	}
 }
+
+func TestRecompileStrictUsesMatchingRunResult(t *testing.T) {
+	catalog := execResp(`{"commands":[{"name":"recompile","parameters":[{"name":"strict"}]}]}`)
+	trigger := execResp(`{"success":true,"result":{"status":"triggered","runId":"new"}}`)
+	for _, test := range []struct {
+		name   string
+		status string
+		exit   int
+	}{
+		{"clean", `{"status":"completed","runId":"new","failed":false,"errors":[],"warnings":[]}`, 0},
+		{"warning", `{"status":"completed","runId":"new","failed":true,"errors":[],"warnings":[{"code":"CS1030"}]}`, protocol.ExitCommandFailed},
+		{"stale run", `{"status":"completed","runId":"old","failed":false,"errors":[],"warnings":[]}`, protocol.ExitProtocol},
+		{"missing warnings", `{"status":"completed","runId":"new","failed":false,"errors":[]}`, protocol.ExitProtocol},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			st := &scriptedExecTransport{steps: []protocol.Response{
+				catalog, trigger, execResp(`{"success":true,"result":` + test.status + `}`),
+			}}
+			_, err := RecompileCommand().Run(newRecompileRuntime(st), []string{"--strict"})
+			if test.exit == 0 && err == nil {
+				return
+			}
+			if err == nil || protocol.AsUpipeError(err).Code != test.exit {
+				t.Fatalf("recompile --strict: got %v, want exit %d", err, test.exit)
+			}
+		})
+	}
+}
+
+func TestRecompileStrictRejectsOldPipelineBeforeTrigger(t *testing.T) {
+	st := &scriptedExecTransport{steps: []protocol.Response{
+		execResp(`{"commands":[{"name":"recompile","parameters":[{"name":"focus"}]}]}`),
+	}}
+	_, err := RecompileCommand().Run(newRecompileRuntime(st), []string{"--strict"})
+	if err == nil || protocol.AsUpipeError(err).Code != protocol.ExitProtocol || st.calls != 1 {
+		t.Fatalf("recompile --strict: got %v after %d requests, want catalog-only rejection", err, st.calls)
+	}
+}

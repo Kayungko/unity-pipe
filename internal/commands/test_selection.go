@@ -149,7 +149,7 @@ func failedTestSelection(report testRunReport, mode string) (map[string]any, int
 }
 
 func requireExactTestSelection(rt *Runtime) error {
-	supported, err := testCommandHasParameter(rt, "run_tests", "exact_selection")
+	supported, err := commandHasParameter(rt, "run_tests", "exact_selection")
 	if err != nil {
 		return err
 	}
@@ -159,7 +159,7 @@ func requireExactTestSelection(rt *Runtime) error {
 	return nil
 }
 
-func testCommandHasParameter(rt *Runtime, commandName, parameterName string) (bool, error) {
+func commandHasParameter(rt *Runtime, commandName, parameterName string) (bool, error) {
 	raw, err := rt.Client.CommandCatalog("flat", "", commandName, true)
 	if err != nil {
 		return false, err

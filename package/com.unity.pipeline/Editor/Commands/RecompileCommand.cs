@@ -2,6 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
 using Newtonsoft.Json;
 using Unity.Pipeline.Commands;
 using UnityEditor;
@@ -38,8 +41,17 @@ namespace Unity.Pipeline.Editor.Commands
     {
         const string StatusFile = "Temp/pipeline_recompile_status.json";
 
+        const string StrictStatusFile = "Temp/pipeline_recompile_strict_status.json";
+
+        static readonly object s_StatusLock = new object();
         static readonly List<string> s_Errors = new List<string>();
+        static readonly Regex s_CompilerWarning = new Regex(
+            @"^(?:(?<file>.+)\((?<line>\d+)(?:,(?<column>\d+))?\):\s*|(?:CSC\s*:\s*)?)warning\s+(?<code>[A-Z]+\d+):\s*(?<message>.+)$",
+            RegexOptions.CultureInvariant);
         static bool s_StrictBatch;
+        static string s_StrictRunId;
+        static FileStream s_StrictLog;
+        static long s_StrictLogOffset;
 
         // Focus action, indirected so tests can observe whether focus was performed without
         // actually stealing the OS foreground window.
@@ -63,13 +75,39 @@ namespace Unity.Pipeline.Editor.Commands
 
         [CliCommand("recompile", "Force a script recompile (works while unfocused/minimized). Poll recompile_status for completion.", MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "scripts/compile" })]
         public static object Recompile(
-            [CliArg("focus", "If true, bring the Editor to the foreground before compiling. Off by default.")] bool focus = false)
+            [CliArg("focus", "If true, bring the Editor to the foreground before compiling. Off by default.")] bool focus = false,
+            [CliArg("strict", "Recompile all scripts and treat compiler warnings as failures.")] bool strict = false)
         {
+            if (s_StrictRunId != null)
+                throw new InvalidOperationException("A strict script compilation is already in progress.");
+            if (strict && (EditorApplication.isCompiling || EditorApplication.isPlayingOrWillChangePlaymode))
+                throw new InvalidOperationException("Strict script compilation requires an idle Editor in Edit Mode.");
+
             // Unity compiles only while it is the active application. Optionally bring it to the
             // foreground first; off by default (the server keeps the editor ticking while unfocused,
             // so compilation still proceeds).
             if (focus)
                 s_FocusAction();
+
+            if (strict)
+            {
+                s_StrictRunId = Guid.NewGuid().ToString("N");
+                var runId = s_StrictRunId;
+                try
+                {
+                    s_StrictLog = new FileStream(Application.consoleLogPath, FileMode.Open, FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete);
+                    s_StrictLogOffset = s_StrictLog.Seek(0, SeekOrigin.End);
+                    WriteStrictStatus("triggered", Array.Empty<string>(), Array.Empty<object>());
+                    CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
+                    return new { status = "triggered", runId };
+                }
+                catch
+                {
+                    ReleaseStrictRun();
+                    throw;
+                }
+            }
 
             WriteStatus("triggered", false, null);
 
@@ -96,17 +134,34 @@ namespace Unity.Pipeline.Editor.Commands
         }
 
         [CliCommand("recompile_status", "Get the status of the last recompile: idle | triggered | compiling | completed | up_to_date.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "scripts/compile" })]
-        public static string RecompileStatus()
+        public static string RecompileStatus(
+            [CliArg("run_id", "Strict compilation Run ID returned by recompile.")] string runId = null)
         {
-            if (File.Exists(StatusFile))
-                return File.ReadAllText(StatusFile);
-            return "{\"status\":\"idle\"}";
+            lock (s_StatusLock)
+            {
+                if (runId != null)
+                {
+                    if (File.Exists(StrictStatusFile))
+                    {
+                        var body = File.ReadAllText(StrictStatusFile);
+                        if ((string)JObject.Parse(body)["runId"] == runId)
+                            return body;
+                    }
+                    throw new ArgumentException("No retained strict compilation matches the requested Run ID.");
+                }
+
+                if (File.Exists(StatusFile))
+                    return File.ReadAllText(StatusFile);
+                return "{\"status\":\"idle\"}";
+            }
         }
 
         static void OnCompilationStarted(object _)
         {
             s_Errors.Clear();
             WriteStatus("compiling", false, null);
+            if (s_StrictRunId != null)
+                WriteStrictStatus("compiling", Array.Empty<string>(), Array.Empty<object>());
         }
 
         static void OnAssemblyCompilationFinished(string assembly, CompilerMessage[] messages)
@@ -120,7 +175,30 @@ namespace Unity.Pipeline.Editor.Commands
         static void OnCompilationFinished(object _)
         {
             // Written before the domain reload, so it persists for pollers after the reload.
-            WriteStatus("completed", s_Errors.Count > 0, s_Errors.ToArray());
+            var errors = s_Errors.ToArray();
+            WriteStatus("completed", errors.Length > 0, errors);
+            if (s_StrictRunId != null)
+            {
+                try
+                {
+                    object[] warnings;
+                    string diagnosticError = null;
+                    try
+                    {
+                        warnings = ReadStrictWarnings();
+                    }
+                    catch (IOException ex)
+                    {
+                        warnings = Array.Empty<object>();
+                        diagnosticError = ex.Message;
+                    }
+                    WriteStrictStatus("completed", errors, warnings, diagnosticError);
+                }
+                finally
+                {
+                    ReleaseStrictRun();
+                }
+            }
             if (s_StrictBatch)
             {
                 Debug.Log("[UPIPE] Strict script compilation completed.");
@@ -128,12 +206,56 @@ namespace Unity.Pipeline.Editor.Commands
             }
         }
 
+        static object[] ReadStrictWarnings()
+        {
+            // Bee can compile an assembly to identical bytes and skip its assembly callback.
+            // Read only compiler diagnostics appended to the Editor log by this run.
+            if (s_StrictLog.Length < s_StrictLogOffset)
+                throw new IOException("The Editor log was truncated during strict compilation.");
+
+            using var reader = new StreamReader(s_StrictLog, Encoding.UTF8, true, 4096, leaveOpen: true);
+            var warnings = new List<object>();
+            var seen = new HashSet<(string, int, int, string, string)>();
+            string text;
+            while ((text = reader.ReadLine()) != null)
+            {
+                var match = s_CompilerWarning.Match(text.Trim());
+                if (!match.Success)
+                    continue;
+
+                var file = match.Groups["file"].Value.Replace('\\', '/');
+                int.TryParse(match.Groups["line"].Value, out var line);
+                int.TryParse(match.Groups["column"].Value, out var column);
+                var code = match.Groups["code"].Value;
+                var message = match.Groups["message"].Value;
+                if (seen.Add((file, line, column, code, message)))
+                    warnings.Add(new { file, line, column, code, message });
+            }
+            return warnings.ToArray();
+        }
+
+        static void ReleaseStrictRun()
+        {
+            s_StrictLog?.Dispose();
+            s_StrictLog = null;
+            s_StrictRunId = null;
+        }
+
+        static void WriteStrictStatus(string status, string[] errors, object[] warnings, string diagnosticError = null)
+        {
+            var failed = errors.Length > 0 || warnings.Length > 0 || diagnosticError != null;
+            var payload = new { status, runId = s_StrictRunId, failed, errors, warnings, diagnosticError };
+            lock (s_StatusLock)
+                File.WriteAllText(StrictStatusFile, JsonConvert.SerializeObject(payload));
+        }
+
         static void WriteStatus(string status, bool failed, string[] errors)
         {
             try
             {
                 var payload = new { status, failed, errors = errors ?? Array.Empty<string>() };
-                File.WriteAllText(StatusFile, JsonConvert.SerializeObject(payload));
+                lock (s_StatusLock)
+                    File.WriteAllText(StatusFile, JsonConvert.SerializeObject(payload));
             }
             catch (Exception ex)
             {

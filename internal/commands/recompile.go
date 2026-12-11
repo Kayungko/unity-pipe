@@ -12,24 +12,34 @@ import (
 func RecompileCommand() SubCommand {
 	return SubCommand{
 		Name:     "recompile",
-		Synopsis: "trigger a script recompile and wait for completion (--no-wait to fire-and-forget)",
+		Synopsis: "trigger a script recompile and wait for completion [--strict] [--no-wait]",
 		Run: func(rt *Runtime, args []string) (any, error) {
 			fs := newFlagSet("upipe recompile")
 			noWait := fs.Bool("no-wait", false, "return right after triggering; poll recompile_status yourself")
+			strict := fs.Bool("strict", false, "recompile all scripts and fail on compiler warnings")
 			attachShared(fs, rt.Opts)
 			if _, err := parseArgs(fs, args); err != nil {
 				return nil, usageErr("recompile: " + err.Error())
 			}
 
-			trigger, err := rt.execSimple("recompile", map[string]any{})
-			if err != nil {
-				return nil, err
+			if *strict && *noWait {
+				return nil, usageErr("recompile: --strict requires waiting for the compiler result")
 			}
-			if *noWait {
-				return trigger, nil
+			statusParams := map[string]any{}
+			if *strict {
+				runID, err := startStrictRecompile(rt)
+				if err != nil {
+					return nil, err
+				}
+				statusParams["run_id"] = runID
+			} else {
+				trigger, err := rt.execSimple("recompile", map[string]any{})
+				if err != nil || *noWait {
+					return trigger, err
+				}
 			}
 
-			result, err := rt.pollCommand("recompile_status", protocol.PollConfig{
+			result, err := rt.pollCommandWithParams("recompile_status", statusParams, protocol.PollConfig{
 				TerminalOK:   []string{"completed", "up_to_date"},
 				TerminalFail: []string{"failed"},
 			})
@@ -39,14 +49,27 @@ func RecompileCommand() SubCommand {
 			// The Editor writes "completed" when compilation ends, including
 			// failed compiles. Polling only observes the end of the operation.
 			var detail struct {
-				Failed bool `json:"failed"`
+				Failed          bool              `json:"failed"`
+				RunID           string            `json:"runId"`
+				Errors          []string          `json:"errors"`
+				DiagnosticError string            `json:"diagnosticError"`
+				Warnings        []json.RawMessage `json:"warnings"`
 			}
 			if err := json.Unmarshal(result.Body, &detail); err != nil {
 				return nil, protocol.ErrProtocol("recompile_status returned an invalid result: " + err.Error())
 			}
+			if *strict && (detail.RunID != statusParams["run_id"] || result.Status != "completed" || detail.Warnings == nil) {
+				return nil, protocol.ErrProtocol("recompile_status did not return the requested strict compilation result")
+			}
 			if detail.Failed {
+				message := "script compilation failed"
+				if *strict && detail.DiagnosticError != "" {
+					message = "could not read strict compiler diagnostics: " + detail.DiagnosticError
+				} else if *strict && len(detail.Errors) == 0 && len(detail.Warnings) > 0 {
+					message = "strict script compilation reported warnings"
+				}
 				return nil, protocol.ErrCommandFailed(&protocol.ExecResponse{
-					Error:  "script compilation failed",
+					Error:  message,
 					Result: result.Body,
 				})
 			}
@@ -57,6 +80,31 @@ func RecompileCommand() SubCommand {
 			}, nil
 		},
 	}
+}
+
+func startStrictRecompile(rt *Runtime) (string, error) {
+	supported, err := commandHasParameter(rt, "recompile", "strict")
+	if err != nil {
+		return "", err
+	}
+	if !supported {
+		return "", protocol.ErrProtocol("recompile --strict requires Pipeline 0.6.0-2022.38 or later with the strict parameter")
+	}
+	// Submit once. A dropped response can arrive after compilation is queued.
+	trigger, err := rt.Client.Exec("recompile", protocol.ExecOptions{
+		Parameters: map[string]any{"strict": true},
+		Timeout:    rt.Opts.Timeout,
+	})
+	if err != nil {
+		return "", err
+	}
+	var receipt struct {
+		RunID string `json:"runId"`
+	}
+	if json.Unmarshal(protocol.UnwrapJSONString(trigger.Result), &receipt) != nil || receipt.RunID == "" {
+		return "", protocol.ErrProtocol("recompile did not return a strict compilation run ID")
+	}
+	return receipt.RunID, nil
 }
 
 // pollCommand polls a server command's JSON status body until terminal.

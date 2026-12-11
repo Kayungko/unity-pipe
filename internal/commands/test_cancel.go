@@ -23,7 +23,7 @@ func TestCancelCommand() SubCommand {
 			if len(rest) != 0 || strings.TrimSpace(*runID) == "" || rt.Opts.Timeout < 0 {
 				return nil, usageErr("test-cancel: provide --run-id and a non-negative --timeout")
 			}
-			supported, err := testCommandHasParameter(rt, "cancel_tests", "run_id")
+			supported, err := commandHasParameter(rt, "cancel_tests", "run_id")
 			if err != nil {
 				return nil, err
 			}

@@ -364,6 +364,7 @@ upipe commands                                      # 浏览当前编辑器支�
 自定义命令可用 `PipelineCommandResult` 返回结构化失败和分级日志。`upipe exec` 和 `upipe job` 接收 `--log-level` 与 `--log-format json`，命令日志在结果就绪时写到 stderr。连接本地开发 Player 时，提交、等待和取消任务均使用同一个 `--player-path`。用法见 [自定义命令文档](package/com.unity.pipeline/Documentation~/creating-commands.md#structured-outcomes-and-logs)。
 
 `upipe recompile` 等待编译结果，失败时退出 `20`，编译诊断见 `error.data.errors`。`--no-wait` 只提交请求，使用 `recompile_status` 查看编译结果。
+在常驻 Editor 上使用 `upipe recompile --strict --json`（Pipeline `0.6.0-2022.38` 起）强制全量编译。即使文件未改动，编译警告也会返回 `20`，位置和消息在 `error.data.warnings`。严格模式等待完整结果，需要 Editor 处于 Edit Mode。
 
 `upipe status` 的 `server.phase` 报告可识别的 Editor 阶段，`server.editorState` 包含 Auto Refresh 及会话内代码加载次数。写命令发出后连接丢失时，退出码为 `11` 且 `error.data.outcome` 为 `unknown`。先检查 Editor 状态或实际写入结果，再决定是否重新执行。
 
@@ -504,7 +505,7 @@ P4 的 `--shelved` 将指定搁置变更叠加到显式提交基线 `--base` 上
 | `build-run --config NAME --output-dir DIR` | 构建并启动 Windows 开发 Player，留存启动场景主相机截图和两份日志 |
 | `dialog` | 从 Editor 读取已识别的模态对话框，主线程被阻塞时也可查询 |
 | `eval "<code>"` / `eval-file <path>` | C# 求值，支持 `await` 和 `--dry-run`。用 `--job` 提交可取消的后台任务 |
-| `recompile [--no-wait]` | 触发编译并轮询 `recompile_status` 至终态 |
+| `recompile [--strict \| --no-wait]` | 触发编译并轮询 `recompile_status` 至终态，可将编译警告作为失败 |
 | `test [--mode] [--filter] [--no-wait]` | `run_tests` 异步 + `test_status` 轮询 |
 | `watch test --filter NAME --output-dir DIR` | 保存脚本后自动编译和执行过滤后的测试，每轮归档 NUnit 和日志 |
 | `audit [--no-wait]` | Project Auditor 扫描 + 轮询 |
