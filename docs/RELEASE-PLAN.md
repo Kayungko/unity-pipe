@@ -20,7 +20,7 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.2.4 | 已发布，提交 `ae620d9`。 | 包含构建后启动、UGUI 局部裁切、离线报告及启动场景和帧数等待。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.4) |
 | v0.2.9 | 已发布，提交 `571f594`，包含 v0.2.5 至 v0.2.8。 | CLI JSON 命令清单、随 CLI 分发的 Pipeline Skill、常驻 Editor 启动与复用、按 Run ID 查询和取消测试、NUnit 导出及独立编译。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.9) |
 | v0.3.1 | 已发布，提交 `8449715`，包含 v0.3.0。 | 离线检查和导出 `.unitypackage`，在目标工程预检双向 GUID 冲突和 UPM 依赖，通过后导入并回读 GUID。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.3.1) |
-| v0.3.2 | 已发布，当前 Latest，提交 `885d00a`。 | 保存的 Prefab 变更可用本地预览 Player 对照，HTML 离线报告随附实际用于比较的基线。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.3.2) |
+| v0.3.2 | 已发布，提交 `885d00a`。 | 保存的 Prefab 变更可用本地预览 Player 对照，HTML 离线报告随附实际用于比较的基线。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.3.2) |
 
 1. **查看和导出资产包**。用隔离 Unity 2022.3.23f1 的嵌套 UGUI Prefab 导出，核对 GUID、跨目录 Sprite、依赖开关、同名文件保护以及关闭 Editor 后的检查。损坏包须返回结构化失败。
 2. **导入预检和导入**。在另一隔离工程识别同路径不同 GUID、同 GUID 不同路径和 `Packages/` 依赖。核对导入后快照、GUID 及引用，验收拒绝时项目无变更。
@@ -39,9 +39,9 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 
 修复前第 120 帧可通过 `profiler_frame_paths` 回查 `RefreshList → RebuildIndex → FillIndex`，并通过 `profiler_gc_callstacks` 将 64 次主线程分配定位到 `AllocateScratch()`。修复后代表刷新帧无该分配。隔离验收归档两个原始捕获、运行日志、场景和脚本、帧范围及 SHA256。
 
-v0.4.0 本地候选提供 `profiler-compare`。验收使用上述两份真实 IL2CPP 汇总回放，核对 CPU P95、超预算帧数、GC 分配差值与慢帧编号。补充验证 GC 缺测、预算或有效帧数不一致以及损坏输入。对照阶段可在关闭 Editor 后运行。
+v0.4.0 的改动随 v0.4.2 发布，提供 `profiler-compare`。验收使用上述两份真实 IL2CPP 汇总回放，核对 CPU P95、超预算帧数、GC 分配差值与慢帧编号。补充验证 GC 缺测、预算或有效帧数不一致以及损坏输入。对照阶段可在关闭 Editor 后运行。
 
-v0.4.1 本地候选为 `profiler-compare` 增加可选的热点排名对照。用同一批捕获的 JSON 验收跨进程线程配对、按有效帧归一化、峰值样本回查，以及单侧记录、线程歧义与帧范围不匹配。原有仅对照汇总的调用保留原输出。
+v0.4.1 的改动随 v0.4.2 发布，为 `profiler-compare` 增加可选的热点排名对照。用同一批捕获的 JSON 验收跨进程线程配对、按有效帧归一化、峰值样本回查，以及单侧记录、线程歧义与帧范围不匹配。原有仅对照汇总的调用保留原输出。
 
 ### 官方 CLI 1.0 编译能力回移
 
@@ -55,7 +55,16 @@ v0.4.3 为 `upipe run --log-file` 增加 stderr 实时回传，`--no-tail` 只�
 
 v0.4.4 增加 `upipe logs` 和 `--follow`，支持严重级别、初始尾部条数、编译诊断和会话游标。验收覆盖隔离 Unity 2022.3.23f1 的真实编译错误、域重载续读、会话变更、超时及取消。 [Unity CLI 官方说明](https://docs.unity.com/en-us/unity-cli/release-notes/2026/october)
 
+### v0.4.5 与后续顺序
+
+1. 增加 `upipe wait ready`，等待指定 Editor 的冷启动、编译或域重载结束。隔离 Unity 2022.3.23f1 验收编译失败、修复、超时及取消。成功时应能立即执行下一条 Editor 命令。
+2. 增加 `upipe wait test --run-id ID`，复用 `test-status --wait` 按指定 Run ID 读取异步测试终态。验收跨 PlayMode 重载、失败、取消、超时、旧 Run ID 和 NUnit 导出，保留原有 `--json` 单信封和退出码。 [Unity CLI 等待命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands#wait-for-editor-work-to-finish)
+3. 后续补直接复跑已有的 Windows IL2CPP 构建产物，复用启动场景等待、截图和日志。验收重复启动、产物缺失和进程回收。小版本按实测进度安排。
+4. v1.0 候选在干净 Windows 环境和实际 CI Runner 上，用同一发布包串行验收安装升级、AI Skill、资产预览、测试构建和性能诊断。记录实测平台与 Unity 版本。
+
 ## 已发布基线
+
+**v0.4.4**（2026-12-11，`637fc9b`）已发布。新增常驻 Editor Console 快照和实时跟踪，验收了 C# 编译诊断、域重载和会话更换。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.4.4)
 
 **v0.4.3**（2026-12-11，`ba19e42`）已发布，增加 batchmode Editor 日志实时回传。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.4.3)
 
