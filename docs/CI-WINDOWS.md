@@ -23,6 +23,20 @@ pwsh -File ./scripts/run-unity-ci.ps1 -Upipe 'C:/Tools/upipe.exe' `
 
 每次使用新的 `ArtifactDirectory`。脚本在 `reports/` 内保留 `run.json` 阶段状态与退出码、`test.json`、可用的 `nunit.xml`、`build.json`（含 BuildReport 或失败详情）及各阶段的 Editor 和 stderr 日志。编译或启动阶段出错、超时等情况下，尚未生成的 NUnit XML 或 BuildReport 不会补造。脚本返回首个失败阶段的原退出码。模板即使在该步骤失败时也会上传已生成的报告，保留 14 天。Player 文件位于同次执行目录的 `player/`，可按需增加单独的上传步骤。
 
+## Player 启动验收
+
+启用 `capture_player`（脚本参数 `-CapturePlayer`）并保持 `build` 开启，可在构建通过后启动该次 Windows IL2CPP Development Player。项目的 Standalone 脚本后端需为 IL2CPP，Runner 需能用 Direct3D 11 渲染。使用 CLI v0.4.6 或更高版本，构建需包含 Pipeline 启动截图功能。填写目标场景或等待帧数时，构建需包含 Pipeline `0.6.0-2022.33` 或更高版本。
+
+```powershell
+& ./scripts/run-unity-ci.ps1 -Upipe 'C:/Tools/upipe.exe' `
+  -Unity 'C:/Unity/Editor/Unity.exe' -ProjectPath './Game' `
+  -ArtifactDirectory 'C:/CI/Unity/job-124' -Build -CapturePlayer `
+  -Scene 'Assets/Boot.unity','Assets/Main.unity' `
+  -PlayerWaitForScene 'Assets/Main.unity' -PlayerSettleFrames 8 -PlayerTimeout 1m
+```
+
+模板的 `player_wait_for_scene` 和 `player_settle_frames` 对应场景与帧数。报告增加 `reports/player.json` 和 `reports/player-startup/` 中的日志、截图及帧回执。超时时保留已生成的 Player 日志并返回 `21`。测试或构建失败时该阶段保持 `not_run`，脚本返回先前阶段的失败退出码。上传步骤会一并归档这些证据。
+
 ## 变更体检
 
 添加 `repo_base`（脚本参数 `-RepoBase`）可在启动 Editor 前运行 `repo-check` 和 `asset-impact`。Git PR 评审可在模板中选择可信的目标分支，并提供与当前 checkout 对应的基线提交。体检、影响报告和默认选测使用同一对解析后的提交。进入 Unity 测试前，脚本确认 HEAD 未变化，且没有未提交的项目文件变更。启用体检时省略 `affected_from` 和 `affected_to`，也可用脚本的 `-TestFilter` 指定测试。

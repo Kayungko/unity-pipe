@@ -7,6 +7,17 @@ on:
         description: Build a Windows Player after tests pass
         type: boolean
         default: true
+      capture_player:
+        description: Launch the built Windows IL2CPP Development Player and archive a screenshot
+        type: boolean
+        default: false
+      player_wait_for_scene:
+        description: Optional project-relative scene to wait for during Player capture
+        type: string
+      player_settle_frames:
+        description: Additional frames the scene must remain active before capture
+        type: number
+        default: 0
       require_match:
         description: Fail the run if zero tests match
         type: boolean
@@ -55,6 +66,9 @@ jobs:
         env:
           ARTIFACT_DIR: ${{ steps.paths.outputs.directory }}
           BUILD_PLAYER: ${{ inputs.build }}
+          CAPTURE_PLAYER: ${{ inputs.capture_player }}
+          PLAYER_WAIT_FOR_SCENE: ${{ inputs.player_wait_for_scene }}
+          PLAYER_SETTLE_FRAMES: ${{ inputs.player_settle_frames }}
           REQUIRE_MATCH: ${{ inputs.require_match }}
           AFFECTED_FROM: ${{ inputs.affected_from }}
           AFFECTED_TO: ${{ inputs.affected_to }}
@@ -70,7 +84,10 @@ jobs:
             -RepoBase $env:REPO_BASE -P4Shelved $env:P4_SHELVED `
             -ReportOnlyReferences:($env:REPORT_ONLY_REFERENCES -eq 'true') `
             -RequireMatch:(!$shelfReview -and $env:REQUIRE_MATCH -eq 'true') `
-            -Build:(!$shelfReview -and $env:BUILD_PLAYER -eq 'true')
+            -Build:(!$shelfReview -and $env:BUILD_PLAYER -eq 'true') `
+            -CapturePlayer:(!$shelfReview -and $env:CAPTURE_PLAYER -eq 'true') `
+            -PlayerWaitForScene $env:PLAYER_WAIT_FOR_SCENE `
+            -PlayerSettleFrames ([int]$env:PLAYER_SETTLE_FRAMES)
           exit $LASTEXITCODE
       - name: Archive Unity reports
         if: ${{ always() && steps.paths.outputs.directory != '' }}

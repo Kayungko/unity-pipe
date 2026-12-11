@@ -11,6 +11,10 @@ param(
     [string] $AffectedTo,
     [switch] $RequireMatch,
     [switch] $Build,
+    [switch] $CapturePlayer,
+    [string] $PlayerWaitForScene,
+    [ValidateRange(0, 2147483647)] [int] $PlayerSettleFrames = 0,
+    [string] $PlayerTimeout = '1m',
     [string[]] $Scene = @(),
     [string] $TestTimeout = '15m',
     [string] $BuildTimeout = '30m',
@@ -37,6 +41,10 @@ $offline = $ReviewOnly -or $shelf
 if (!$IsWindows -or !$Upipe -or (!$Unity -and !$offline) -or !$ProjectPath -or !$ArtifactDirectory -or
     ([bool]$AffectedFrom -ne [bool]$AffectedTo) -or ($TestFilter -and $AffectedFrom)) {
     Write-Error -ErrorAction Continue 'Use Windows, supply the tool and project paths, and choose either a filter or both Git revisions.'
+    exit 2
+}
+if ($CapturePlayer -and (!$Build -or $offline)) {
+    Write-Error -ErrorAction Continue 'CapturePlayer requires Build and a Unity test run.'
     exit 2
 }
 if (($offline -and (!$inspect -or $Build -or $TestFilter -or $AffectedFrom -or $RequireMatch)) -or
@@ -68,6 +76,7 @@ $summary = [ordered]@{
     }
 }
 if ($Build) { $summary.stages.build.state = 'not_run' }
+if ($CapturePlayer) { $summary.stages.player = [ordered]@{ state = 'not_run'; exitCode = $null } }
 if ($offline) { $summary.stages.test.state = 'not_requested' }
 if ($inspect) {
     $summary.stages.repoCheck = [ordered]@{ state = 'not_run'; exitCode = $null; newFindings = $null }
@@ -178,10 +187,19 @@ try {
     if ($exitCode -eq 0 -and $Build) {
         $player = Join-Path $ArtifactDirectory 'player/Player.exe'
         $buildArgs = @('build', '--confirm', '--target', 'StandaloneWindows64', '--output-path', $player)
+        if ($CapturePlayer) { $buildArgs += '--option=Development' }
         foreach ($scenePath in $Scene) { $buildArgs += "--scene=$scenePath" }
         # A script/runtime failure during this stage must not inherit the successful test exit.
         $exitCode = 50
         $exitCode = Invoke-UnityStage -Name build -Budget $BuildTimeout -Arguments $buildArgs
+        if ($exitCode -eq 0 -and $CapturePlayer) {
+            $capture = Join-Path $reports 'player-startup'
+            $playerArgs = @('player-run', '--json', '--player-exe', $player, '--output-dir', $capture,
+                '--timeout', $PlayerTimeout, "--settle-frames=$PlayerSettleFrames")
+            if ($PlayerWaitForScene) { $playerArgs += "--wait-for-scene=$PlayerWaitForScene" }
+            $exitCode = 50
+            $exitCode = Invoke-UpipeStage -Name player -Invocation $playerArgs
+        }
     }
 } catch {
     Write-Error -ErrorAction Continue $_
