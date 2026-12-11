@@ -108,6 +108,7 @@ A filter matching zero tests is reported as `{"status":"completed","message":"fi
 
 | Task | Entry point and evidence |
 | --- | --- |
+| Follow a running Editor's Console | With CLI v0.4.4, run `upipe logs --follow --tail 0 --level warn --project-path <project> --json`. Capture stderr for newline-delimited `entry` and `gap` events. The final stdout envelope retains the last Console session and cursor on timeout or cancellation. Check the snapshot without `--follow`. |
 | Run once without a running Editor | `upipe run --unity <Unity.exe> --project-path <project> --json -- test --filter <name> --nunit <xml>`. Use `exec`, `build`, or `preview-pack` after the separator for those workflows. With CLI v0.4.3, add `--log-file <new-path>` before the separator to stream the Editor log to stderr while retaining the file. Add `--no-tail` for file-only logging. Read the result from the single JSON envelope on stdout. |
 | Check C# compilation in a closed project | From CLI v0.2.8, use `upipe compile --unity <Unity.exe> --project-path <project> --json`. Check the structured diagnostics and Editor log. With UPM `0.6.0-2022.34`, `--strict` recompiles all scripts and fails on compiler warnings. For an open Editor use `upipe recompile`. |
 | Check compiler warnings in an open Editor | Use `upipe recompile --strict --project-path <project> --json` with CLI v0.4.2 and Pipeline `0.6.0-2022.38` in Edit Mode. The command recompiles all scripts and returns exit 20 for errors or warnings. Read warnings in `error.data.warnings` and errors in `error.data.errors`. |

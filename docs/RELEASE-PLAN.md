@@ -51,7 +51,13 @@ v0.4.2 回移常驻 Editor 的 `recompile --strict`。验收标准是在隔离 U
 
 v0.4.3 为 `upipe run --log-file` 增加 stderr 实时回传，`--no-tail` 只写文件。用隔离 Unity 2022.3.23f1 工程验证操作结束前可读到日志、退出时日志收齐、启动失败和超时保持原退出码，以及 stderr 与 `--json` 单信封独立。 [Unity CLI 官方说明](https://discussions.unity.com/t/unity-cli-1-0-0-beta-11-is-rolling-out/1737353)
 
+### 官方 CLI 的常驻 Editor Console 跟踪
+
+v0.4.4 增加 `upipe logs` 和 `--follow`，支持严重级别、初始尾部条数、编译诊断和会话游标。验收覆盖隔离 Unity 2022.3.23f1 的真实编译错误、域重载续读、会话变更、超时及取消。 [Unity CLI 官方说明](https://docs.unity.com/en-us/unity-cli/release-notes/2026/october)
+
 ## 已发布基线
+
+**v0.4.3**（2026-12-11，`ba19e42`）已发布，增加 batchmode Editor 日志实时回传。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.4.3)
 
 **v0.4.2**（2026-12-11，`fdf2733`）已发布，包含 v0.4.0 和 v0.4.1 的 Profiler 汇总与热点对照，以及常驻 Editor 的严格重编译。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.4.2)
 

@@ -186,8 +186,25 @@ func compileContextError(err error, out *compileResult) error {
 	return batchContextError(err, "compilation")
 }
 
-var compilerLocation = regexp.MustCompile(`^(.+)\((\d+)(?:,(\d+))?\):\s+(error|warning)\s+(CS\d+):\s*(.+)$`)
-var compilerGeneral = regexp.MustCompile(`^(?:CSC\s*:\s*)?(error|warning)\s+(CS\d+):\s*(.+)$`)
+var compilerLocation = regexp.MustCompile(`^(.+)\((\d+)(?:,(\d+))?\):\s+(error|warning)\s+((?:CS|BC)\d+):\s*(.+)$`)
+var compilerGeneral = regexp.MustCompile(`^(?:CSC\s*:\s*)?(error|warning)\s+((?:CS|BC)\d+):\s*(.+)$`)
+
+// parseCompileDiagnostic recognizes location-bearing or global C# and Burst diagnostics.
+func parseCompileDiagnostic(text string) *compileDiagnostic {
+	text = strings.TrimSpace(strings.TrimPrefix(text, "\\uFEFF"))
+	if match := compilerLocation.FindStringSubmatch(text); match != nil {
+		line, _ := strconv.Atoi(match[2])
+		column, _ := strconv.Atoi(match[3])
+		return &compileDiagnostic{
+			File: strings.ReplaceAll(match[1], "\\", "/"), Line: line, Column: column,
+			Severity: match[4], Code: match[5], Message: match[6],
+		}
+	}
+	if match := compilerGeneral.FindStringSubmatch(text); match != nil {
+		return &compileDiagnostic{Severity: match[1], Code: match[2], Message: match[3]}
+	}
+	return nil
+}
 
 func readCompileDiagnostics(log io.Reader) ([]compileDiagnostic, bool, error) {
 	result := []compileDiagnostic{}
@@ -200,20 +217,9 @@ func readCompileDiagnostics(log io.Reader) ([]compileDiagnostic, bool, error) {
 		if text == "[UPIPE] Strict script compilation completed." {
 			strictCompleted = true
 		}
-		var diagnostic compileDiagnostic
-		if match := compilerLocation.FindStringSubmatch(text); match != nil {
-			line, _ := strconv.Atoi(match[2])
-			column, _ := strconv.Atoi(match[3])
-			diagnostic = compileDiagnostic{
-				File: strings.ReplaceAll(match[1], "\\", "/"), Line: line, Column: column,
-				Severity: match[4], Code: match[5], Message: match[6],
-			}
-		} else if match := compilerGeneral.FindStringSubmatch(text); match != nil {
-			diagnostic = compileDiagnostic{Severity: match[1], Code: match[2], Message: match[3]}
-		}
-		if diagnostic.Code != "" && !seen[diagnostic] {
-			result = append(result, diagnostic)
-			seen[diagnostic] = true
+		if diagnostic := parseCompileDiagnostic(text); diagnostic != nil && !seen[*diagnostic] {
+			result = append(result, *diagnostic)
+			seen[*diagnostic] = true
 		}
 		if err == io.EOF {
 			return result, strictCompleted, nil

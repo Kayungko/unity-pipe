@@ -122,7 +122,7 @@ func replayableCommand(command string, detached bool) bool {
 	// versions. Unknown commands and eval may write even if their names suggest
 	// otherwise. A detached request always creates server state.
 	switch command {
-	case "editor_status", "get_console_logs", "list_open_scenes", "wait",
+	case "editor_status", "console", "console_status", "get_console_logs", "list_open_scenes", "wait",
 		"audit_status", "build_status", "memory_snapshot_status", "package_status",
 		"player_memory_snapshot_status", "profiler_record_status", "recompile_status",
 		"switch_build_target_status", "test_status", "wait_status":
@@ -313,7 +313,10 @@ func (c *PipelineClient) Exec(command string, opts ExecOptions) (*ExecResponse, 
 	}
 	resp, err := c.exchange(Request{
 		Method: http.MethodPost, Path: "/api/exec", Body: raw, Timeout: roundTrip, ReportTimeout: opts.BinaryIO,
-		CloseConnection: c.Context != nil && command == "editor_quit",
+		// Unity can send an unsolicited 503 on an idle connection during
+		// shutdown or reload. Avoid pooling Console polls so net/http does
+		// not interleave transport warnings with the Console stream.
+		CloseConnection: command == "console" || command == "console_status" || (c.Context != nil && command == "editor_quit"),
 	}, operation)
 	if err != nil {
 		return nil, err

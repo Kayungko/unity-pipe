@@ -32,6 +32,7 @@ func All() []SubCommand {
 		SchemaCommand(),
 		InstancesCommand(),
 		StatusCommand(),
+		LogsCommand(),
 		OpenEditorCommand(),
 		DialogCommand(),
 		CommandsCommand(),

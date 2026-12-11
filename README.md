@@ -34,6 +34,12 @@
 
 > 📌 本仓库为**私有仓库**：下载安装包前需先获得仓库所有者的 GitHub 访问授权。
 
+## 常驻 Editor Console
+
+`upipe logs --tail 50 --level warn --project-path <项目> --json` 返回最近的警告和错误。加 `--follow` 持续读取，`--tail 0` 从当前游标开始，只接收后续日志。跟踪模式把实时日志写到 stderr，`--json` 时每行一个事件，stdout 在结束时回传单个 JSON 信封。可解析的 C# 和 Burst 诊断会附带诊断码、源文件和行列。Console 丢失历史或切换 Editor 会话时会回传 `gap` 事件，域重载后优先沿用原会话游标。
+
+`--timeout` 限制跟踪总时长，超时返回 `21`。Ctrl+C 返回 `22`，保留最后读到的游标。
+
 ## 无常驻 Editor 的 CI
 
 项目安装 Pipeline 包后，`upipe run` 可启动临时 batchmode Editor，执行一次命令、测试或 Player 构建并退出。
