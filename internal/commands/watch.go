@@ -144,7 +144,7 @@ func watchTestRound(ctx context.Context, rt *Runtime, unity, directory string, n
 	nunit := filepath.Join(dir, "nunit.xml")
 	fmt.Fprintf(os.Stderr, "Starting test round %d. Reports: %s\n", number, dir)
 	testArgs := append(append([]string{}, args...), "--nunit", nunit)
-	data, testErr := runBatchEditorContext(ctx, rt, unity, filepath.Join(dir, "editor.log"), TestCommand(), testArgs)
+	data, testErr := runBatchEditorContext(ctx, rt, unity, filepath.Join(dir, "editor.log"), TestCommand(), testArgs, nil)
 	round := &watchRound{Number: number, Data: data}
 	if testErr != nil {
 		round.Error = protocol.AsUpipeError(testErr)

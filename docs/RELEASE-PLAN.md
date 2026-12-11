@@ -47,7 +47,13 @@ v0.4.1 本地候选为 `profiler-compare` 增加可选的热点排名对照。�
 
 v0.4.2 回移常驻 Editor 的 `recompile --strict`。验收标准是在隔离 Unity 2022.3.23f1 工程中从未改动的脚本重新检出警告，核对错误与警告的退出码及位置，修复后在同一 Editor 重连。复验普通 `recompile` 和旧包升级提示。 [Unity CLI 命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands)
 
+### 官方 CLI 的 batchmode 日志回传
+
+v0.4.3 为 `upipe run --log-file` 增加 stderr 实时回传，`--no-tail` 只写文件。用隔离 Unity 2022.3.23f1 工程验证操作结束前可读到日志、退出时日志收齐、启动失败和超时保持原退出码，以及 stderr 与 `--json` 单信封独立。 [Unity CLI 官方说明](https://discussions.unity.com/t/unity-cli-1-0-0-beta-11-is-rolling-out/1737353)
+
 ## 已发布基线
+
+**v0.4.2**（2026-12-11，`fdf2733`）已发布，包含 v0.4.0 和 v0.4.1 的 Profiler 汇总与热点对照，以及常驻 Editor 的严格重编译。三平台 CI 通过，11 个附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.4.2)
 
 **v0.2.1**（2026-12-03，`5340a35`）已发布。隔离 Unity 2022.3.23f1 验证了 `watch test` 的保存合并、NUnit 输出、编译失败恢复和取消回收。三平台 CLI CI 通过，11 个公开附件回下载后 SHA256 一致。 [发布记录](https://github.com/Kayungko/unity-pipe/releases/tag/v0.2.1)
 

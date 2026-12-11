@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -32,7 +33,8 @@ func RunCommand() SubCommand {
 		Run: func(rt *Runtime, args []string) (any, error) {
 			fs := newFlagSet("upipe run")
 			unity := fs.String("unity", "", "path to the Unity Editor executable")
-			logPath := fs.String("log-file", "", "new Editor log path (default: unique log under the project's Logs directory)")
+			logPath := fs.String("log-file", "", "new Editor log path and stream to stderr (default: file only in the project's Logs directory)")
+			noTail := fs.Bool("no-tail", false, "write the Editor log to disk only")
 			attachShared(fs, rt.Opts)
 			separator := slices.Index(args, "--")
 			flags := args
@@ -85,14 +87,18 @@ func RunCommand() SubCommand {
 			if _, err := os.Stat(filepath.Join(rt.ProjectPath, "ProjectSettings", "ProjectVersion.txt")); err != nil {
 				return nil, usageErr("run: --project-path must contain a Unity project")
 			}
-			return runBatchEditor(rt, *unity, *logPath, command, nested[1:])
+			var logOutput io.Writer
+			if *logPath != "" && !*noTail {
+				logOutput = os.Stderr
+			}
+			return runBatchEditor(rt, *unity, *logPath, command, nested[1:], logOutput)
 		},
 	}
 }
 
 func allowsBatchCommandFlag(name string) bool {
 	switch name {
-	case "project-path", "player-path", "timeout", "stdin", "stdout", "job", "no-wait", "plan":
+	case "project-path", "player-path", "timeout", "log-file", "no-tail", "stdin", "stdout", "job", "no-wait", "plan":
 		return false
 	default:
 		return true
@@ -240,13 +246,13 @@ func batchContextError(err error, stage string) *protocol.UpipeError {
 	return protocol.ErrJobCancelled("temporary Editor run cancelled during " + stage)
 }
 
-func runBatchEditor(rt *Runtime, unity, logPath string, command SubCommand, args []string) (any, error) {
+func runBatchEditor(rt *Runtime, unity, logPath string, command SubCommand, args []string, logOutput io.Writer) (any, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return runBatchEditorContext(ctx, rt, unity, logPath, command, args)
+	return runBatchEditorContext(ctx, rt, unity, logPath, command, args, logOutput)
 }
 
-func runBatchEditorContext(parent context.Context, rt *Runtime, unity, logPath string, command SubCommand, args []string) (data any, err error) {
+func runBatchEditorContext(parent context.Context, rt *Runtime, unity, logPath string, command SubCommand, args []string, logOutput io.Writer) (data any, err error) {
 	if err := parent.Err(); err != nil {
 		return nil, batchContextError(err, "startup")
 	}
@@ -264,6 +270,11 @@ func runBatchEditorContext(parent context.Context, rt *Runtime, unity, logPath s
 	file, err := reserveLog(rt.ProjectPath, logPath)
 	if err != nil {
 		return nil, usageErr("run: cannot reserve Editor log: " + err.Error())
+	}
+	if logOutput != nil {
+		// Cleanup runs first, so the last read includes logs flushed on Editor exit.
+		stopTail := followEditorLog(file, logOutput)
+		defer stopTail()
 	}
 	out := batchRunResult{LogFile: file, Stage: "startup"}
 	var editor *batchEditor

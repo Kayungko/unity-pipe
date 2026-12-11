@@ -158,7 +158,7 @@ func runBuiltPlayer(ctx context.Context, rt *Runtime, unity string, build namedB
 	for _, option := range build.Options {
 		args = append(args, "--option="+option)
 	}
-	batch, err := runBatchEditorContext(ctx, rt, unity, filepath.Join(result.OutputDir, "editor.log"), BuildCommand(), args)
+	batch, err := runBatchEditorContext(ctx, rt, unity, filepath.Join(result.OutputDir, "editor.log"), BuildCommand(), args, nil)
 	if err != nil {
 		result.Build = protocol.AsUpipeError(err).Data
 		return nil, err

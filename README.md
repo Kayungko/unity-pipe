@@ -44,7 +44,7 @@ upipe run --unity "D:/Unity/Editor/Unity.exe" --project-path "D:/CI/Project" --l
 upipe run --unity "D:/Unity/Editor/Unity.exe" --project-path "D:/CI/Project" --log-file build-ci.log --timeout 15m --json -- build --confirm --target StandaloneWindows64 --output-path Builds/QA.exe
 ```
 
-使用双横线分隔启动参数与 `exec`、`test` 或 `build` 参数。Editor 使用 `-batchmode -nographics`，项目内运行时依赖由 Unity 正常加载。`--log-file` 必须是新路径，省略时在项目的 `Logs` 目录创建独立日志。执行失败时，`error.data` 也会给出日志路径和执行阶段，已有测试结果放在 `error.data.result`。
+使用双横线分隔启动参数与 `exec`、`test` 或 `build` 参数。Editor 使用 `-batchmode -nographics`，项目内运行时依赖由 Unity 正常加载。`--log-file` 必须是新路径，省略时在项目的 `Logs` 目录创建独立日志。显式指定日志文件时，CLI 会把本轮 Editor 日志实时转发到 stderr。加 `--no-tail` 只写文件。省略 `--log-file` 时也只写文件。 `--json` 的 stdout 仍然是一个结果信封。执行失败时，`error.data` 也会给出日志路径和执行阶段，已有测试结果放在 `error.data.result`。
 
 项目可以在 `.upipe/builds.json` 保存供 CI 复用的命名配置。路径相对于 Unity 项目根，配置名称区分大小写。
 
