@@ -8,7 +8,7 @@ import (
 
 func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 	schema, err := describeCLI("")
-	if err != nil || len(schema.Commands) != len(All())+5 {
+	if err != nil || len(schema.Commands) != len(All())+7 {
 		t.Fatalf("incomplete schema: %d commands, %v", len(schema.Commands), err)
 	}
 	byName := make(map[string]cliCommandSchema, len(schema.Commands))
@@ -26,6 +26,8 @@ func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 	}{
 		{"watch", "debounce", "duration", "750ms", false},
 		{"watch", "filter", "string", "", true},
+		{"wait ready", "after-code-load", "integer", -1, false},
+		{"wait test", "run-id", "string", "", true},
 		{"build-run", "settle-frames", "integer", 0, false},
 		{"preview-batch", "html", "boolean", false, false},
 		{"run -- preview-pack", "asset", "string", "", true},
@@ -51,6 +53,7 @@ func TestSchemaFiltersCanonicalNamesAndInvocations(t *testing.T) {
 		{"watch test", "watch"}, {"plugin install", "plugin"}, {"pkg", "pkg-status"},
 		{"plugin uninstall", "plugin-uninstall"}, {"plugin show", "plugin show"},
 		{"run -- preview-pack", "run -- preview-pack"},
+		{"wait ready", "wait ready"}, {"wait test", "wait test"},
 	} {
 		result, err := describeCLI(tc.key)
 		if err != nil || len(result.Commands) != 1 || result.Commands[0].Name != tc.name {

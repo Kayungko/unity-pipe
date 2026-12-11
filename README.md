@@ -34,6 +34,12 @@
 
 > 📌 本仓库为**私有仓库**：下载安装包前需先获得仓库所有者的 GitHub 访问授权。
 
+## 等待 Editor 和异步测试
+
+`upipe wait ready --project-path <项目> --timeout 2m --json` 等待指定 Editor 可执行主线程命令。可在另一个进程启动 Editor 后使用，编译失败时返回 `20`。已知操作会重载时，从 `status` 记录当前 `codeLoadCount`，再加 `--after-code-load N` 等待同一 Editor 进入新代码域。等待超时和取消分别返回 `21`、`22`。
+
+`upipe wait test --run-id <ID> --project-path <项目> --json` 读取 `test --no-wait` 提交的同一轮测试，沿用 `test-status --wait` 的结果、退出码及 `--detail`、`--nunit` 选项。中止等待后可以用同一个 Run ID 继续查询。
+
 ## 常驻 Editor Console
 
 `upipe logs --tail 50 --level warn --project-path <项目> --json` 返回最近的警告和错误。加 `--follow` 持续读取，`--tail 0` 从当前游标开始，只接收后续日志。跟踪模式把实时日志写到 stderr，`--json` 时每行一个事件，stdout 在结束时回传单个 JSON 信封。可解析的 C# 和 Burst 诊断会附带诊断码、源文件和行列。Console 丢失历史或切换 Editor 会话时会回传 `gap` 事件，域重载后优先沿用原会话游标。

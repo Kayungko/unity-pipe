@@ -57,7 +57,8 @@ func SchemaCommand() SubCommand {
 func describeCLI(query string) (cliSchema, error) {
 	result := cliSchema{SchemaVersion: 1, CLIVersion: Version, Commands: []cliCommandSchema{}}
 	add := func(sc SubCommand, invocation []string, batch bool) error {
-		if query != "" && query != sc.Name && query != strings.Join(invocation, " ") && !slices.Contains(sc.Aliases, query) {
+		waitChild := query == "wait" && len(invocation) == 2 && invocation[0] == "wait"
+		if query != "" && query != sc.Name && query != strings.Join(invocation, " ") && !waitChild && !slices.Contains(sc.Aliases, query) {
 			return nil
 		}
 		entry, err := describeCLICommand(sc, invocation, batch)
@@ -77,6 +78,11 @@ func describeCLI(query string) (cliSchema, error) {
 			invocation = []string{"plugin", "uninstall"}
 		}
 		if err := add(sc, invocation, false); err != nil {
+			return result, err
+		}
+	}
+	for _, sub := range []SubCommand{waitReadyCommand(), testStatusCommand("wait test", true)} {
+		if err := add(sub, strings.Fields(sub.Name), false); err != nil {
 			return result, err
 		}
 	}
@@ -135,6 +141,9 @@ func describeCLICommand(sc SubCommand, invocation []string, batch bool) (cliComm
 }
 
 func requiresLiveUnity(sc SubCommand) bool {
+	if sc.Name == "wait test" {
+		return true
+	}
 	if sc.NoRuntime || sc.RequiresProjectPath() {
 		return false
 	}
@@ -150,13 +159,15 @@ func requiresLiveUnity(sc SubCommand) bool {
 
 func requiredCLIFlag(command, flag string) bool {
 	switch command {
+	case "wait test":
+		return flag == "run-id" || flag == "project-path"
 	case "test-status", "test-cancel":
 		return flag == "run-id"
 	case "asset-package-inspect", "asset-package-import":
 		return flag == "file"
 	case "asset-package-export":
 		return flag == "asset" || flag == "output"
-	case "open":
+	case "open", "wait", "wait ready":
 		return flag == "project-path"
 	case "run", "compile":
 		return flag == "project-path" || flag == "unity"

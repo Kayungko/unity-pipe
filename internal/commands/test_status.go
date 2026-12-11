@@ -16,28 +16,39 @@ import (
 
 // TestStatusCommand rejoins an asynchronous run without submitting tests again.
 func TestStatusCommand() SubCommand {
+	return testStatusCommand("test-status", false)
+}
+
+func testStatusCommand(name string, forceWait bool) SubCommand {
+	synopsis := "inspect a submitted test run by ID: upipe test-status --run-id ID [--wait] [--detail full|failures|summary] [--nunit FILE]"
+	if forceWait {
+		synopsis = "wait for a submitted test run: upipe wait test --run-id ID [--detail full|failures|summary] [--nunit FILE]"
+	}
 	return SubCommand{
-		Name:     "test-status",
-		Synopsis: "inspect a submitted test run by ID: upipe test-status --run-id ID [--wait] [--detail full|failures|summary] [--nunit FILE]",
+		Name:     name,
+		Synopsis: synopsis,
 		Run: func(rt *Runtime, args []string) (any, error) {
-			flags := newFlagSet("upipe test-status")
+			flags := newFlagSet("upipe " + name)
 			runID := flags.String("run-id", "", "runId returned by test --no-wait")
-			wait := flags.Bool("wait", false, "wait for this test run to finish")
+			wait := forceWait
+			if !forceWait {
+				flags.BoolVar(&wait, "wait", false, "wait for this test run to finish")
+			}
 			detail := flags.String("detail", "full", "test results: full | failures | summary")
 			nunit := flags.String("nunit", "", "write NUnit 3 XML for the completed run")
 			requireMatch := flags.Bool("require-match", false, "report an error if the run matched zero tests")
 			attachShared(flags, rt.Opts)
 			rest, err := parseArgs(flags, args)
 			if err != nil {
-				return nil, usageErr("test-status: " + err.Error())
+				return nil, usageErr(name + ": " + err.Error())
 			}
 			if len(rest) != 0 || strings.TrimSpace(*runID) == "" || rt.Opts.Timeout < 0 {
-				return nil, usageErr("test-status: provide --run-id and a non-negative --timeout")
+				return nil, usageErr(name + ": provide --run-id and a non-negative --timeout")
 			}
 			switch *detail {
 			case "full", "failures", "summary":
 			default:
-				return nil, usageErr("test-status: --detail must be full, failures, or summary")
+				return nil, usageErr(name + ": --detail must be full, failures, or summary")
 			}
 
 			params := map[string]any{"run_id": *runID}
@@ -96,7 +107,7 @@ func TestStatusCommand() SubCommand {
 				return protocol.PollStep{Status: identity.Status, Body: body}, nil
 			}
 			var step protocol.PollStep
-			if *wait {
+			if wait {
 				cfg := testTerminalStatuses()
 				cfg.Deadline = budget
 				result, err := protocol.Poll(read, cfg, sleep, nil)
