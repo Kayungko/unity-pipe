@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"time"
@@ -102,8 +103,17 @@ func JobCommand() SubCommand {
 				if err := consume(jr); err != nil {
 					return protocol.PollStep{}, err
 				}
-				if jr.State == "failed" && jr.ErrorCode == protocol.ReportedCommandFailure {
-					return protocol.PollStep{}, protocol.ErrCommandFailed(&protocol.ExecResponse{Error: jr.Error, Result: jr.Result})
+				if jr.State == "failed" {
+					failure := protocol.ErrCommandFailed(&protocol.ExecResponse{
+						Command: jr.Command, ErrorCode: jr.ErrorCode, Error: jr.Error, Result: jr.Result,
+					})
+					if jr.ErrorCode != protocol.ReportedCommandFailure {
+						// Keep the original terminal poll shape. Only explicit command
+						// failures expose their result directly as error.data.
+						failure.Message = `terminal status "failed"`
+						failure.Data = json.RawMessage(mustMarshal(jr))
+					}
+					return protocol.PollStep{}, failure
 				}
 				if jr.State == "completed" && jr.Result != nil {
 					response := protocol.ExecResponse{Success: true, Result: jr.Result}
@@ -117,7 +127,6 @@ func JobCommand() SubCommand {
 				return protocol.PollStep{Status: jr.State, Body: mustMarshal(jr)}, nil
 			}, protocol.PollConfig{
 				TerminalOK:     []string{"completed"},
-				TerminalFail:   []string{"failed"},
 				TerminalCancel: []string{"canceled", "cancelled"},
 				// --timeout (a shared duration flag, e.g. 45m) extends the
 				// poll budget for long jobs (builds, bakes); without it the

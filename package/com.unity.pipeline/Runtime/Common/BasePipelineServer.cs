@@ -1506,7 +1506,8 @@ namespace Unity.Pipeline
                         }
                         else
                         {
-                            JobRegistry.MarkFailed(record, "Parameter Validation Failed", ex.Message);
+                            JobRegistry.MarkFailed(record, "Parameter Validation Failed", ex.Message,
+                                errorCode: CommandExecutionResponse.ValidationFailed);
                         }
                     }
                     catch (Exception ex)
@@ -1521,7 +1522,8 @@ namespace Unity.Pipeline
                         }
                         else
                         {
-                            JobRegistry.MarkFailed(record, "Command Execution Failed", ex.Message);
+                            JobRegistry.MarkFailed(record, "Command Execution Failed", ex.Message,
+                                errorCode: CommandExecutionResponse.ExecutionFailed);
                         }
                     }
                     finally
@@ -2006,7 +2008,8 @@ namespace Unity.Pipeline
                     if (!string.IsNullOrEmpty(missingRequired))
                     {
                         await SendExecResponse(response, 400,
-                            CommandExecutionResponse.CmdFailure(cmd, "Parameter Validation Failed", missingRequired),
+                            CommandExecutionResponse.CmdFailure(cmd, "Parameter Validation Failed", missingRequired,
+                                CommandExecutionResponse.ValidationFailed),
                             requestBody, verbose, omitNulls);
                         return;
                     }
@@ -2133,21 +2136,24 @@ namespace Unity.Pipeline
             {
                 // Parameter validation errors
                 await SendExecResponse(response, 400,
-                    CommandExecutionResponse.CmdFailure(cmd, "Parameter Validation Failed", ex.Message), requestBody, verbose, omitNulls,
+                    CommandExecutionResponse.CmdFailure(cmd, "Parameter Validation Failed", ex.Message,
+                        CommandExecutionResponse.ValidationFailed), requestBody, verbose, omitNulls,
                     executed, false, timer.ElapsedMilliseconds, executedParameters);
             }
-            catch (InvalidOperationException ex) when (ex.Message.Contains("No command named"))
+            catch (CommandNotFoundException ex)
             {
                 // Command not found errors
                 await SendExecResponse(response, 400,
-                    CommandExecutionResponse.CmdFailure(cmd, "Command Not Found", ex.Message), requestBody, verbose, omitNulls,
+                    CommandExecutionResponse.CmdFailure(cmd, "Command Not Found", ex.Message,
+                        CommandExecutionResponse.CommandNotFound), requestBody, verbose, omitNulls,
                     executed, false, timer.ElapsedMilliseconds, executedParameters);
             }
             catch (InvalidOperationException ex)
             {
                 // Command execution errors
                 await SendExecResponse(response, 400,
-                    CommandExecutionResponse.CmdFailure(cmd, "Command Execution Failed", ex.Message), requestBody, verbose, omitNulls,
+                    CommandExecutionResponse.CmdFailure(cmd, "Command Execution Failed", ex.Message,
+                        CommandExecutionResponse.ExecutionFailed), requestBody, verbose, omitNulls,
                     executed, false, timer.ElapsedMilliseconds, executedParameters);
             }
             catch (Exception ex)
@@ -2552,6 +2558,11 @@ namespace Unity.Pipeline
             return null; // No validation errors
         }
 
+        private sealed class CommandNotFoundException : InvalidOperationException
+        {
+            internal CommandNotFoundException(string message) : base(message) { }
+        }
+
         /// <summary>
         /// Resolve a command name to its <see cref="CommandInfo"/>, or throw the standard
         /// Command Not Found error. Single registry scan — /api/exec resolves once and shares
@@ -2566,7 +2577,7 @@ namespace Unity.Pipeline
                 var availableCommands = string.Join(", ", commands.Select(c => c.Name));
                 var errorMessage = $"No command named '{commandName}' is available. Available: [{availableCommands}]";
                 Debug.LogError($"ExecuteCommandByName: {errorMessage}");
-                throw new InvalidOperationException(errorMessage);
+                throw new CommandNotFoundException(errorMessage);
             }
             return command;
         }

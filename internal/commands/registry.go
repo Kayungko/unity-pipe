@@ -178,7 +178,9 @@ func matchSubCommand(name string) (SubCommand, bool) {
 
 // usageErr wraps a flag/usage failure as exit code 2.
 func usageErr(msg string) *protocol.UpipeError {
-	return &protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: msg}
+	return &protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: msg,
+		Guidance: &protocol.Guidance{Category: "invalid_arguments", Action: "inspect_usage",
+			Hint: "Check local flags with upipe <subcommand> --help before submitting the command."}}
 }
 
 // parseArgs reorders interspersed arguments so the stdlib flag package can

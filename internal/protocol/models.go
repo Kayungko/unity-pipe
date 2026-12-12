@@ -201,13 +201,14 @@ type JobLogPage struct {
 
 // JobResponse is the shape of GET /api/job?id=… (job state envelope).
 type JobResponse struct {
-	JobId     string          `json:"jobId"`
-	Command   string          `json:"command,omitempty"`
-	State     string          `json:"state"` // queued | running | completed | failed | canceled (US; CLI also accepts cancelled)
-	Progress  json.RawMessage `json:"progress"`
-	Result    json.RawMessage `json:"result"` // detached jobs retain the raw command result
-	Error     string          `json:"error"`
-	ErrorCode string          `json:"errorCode,omitempty"`
-	Logs      []CommandLog    `json:"logs,omitempty"`
-	LogPage   *JobLogPage     `json:"logPage,omitempty"`
+	JobId        string          `json:"jobId"`
+	Command      string          `json:"command,omitempty"`
+	State        string          `json:"state"` // queued | running | completed | failed | canceled (US; CLI also accepts cancelled)
+	Progress     json.RawMessage `json:"progress"`
+	Result       json.RawMessage `json:"result"` // detached jobs retain the raw command result
+	Error        string          `json:"error"`
+	ErrorCode    string          `json:"errorCode,omitempty"`
+	ErrorDetails string          `json:"errorDetails,omitempty"`
+	Logs         []CommandLog    `json:"logs,omitempty"`
+	LogPage      *JobLogPage     `json:"logPage,omitempty"`
 }

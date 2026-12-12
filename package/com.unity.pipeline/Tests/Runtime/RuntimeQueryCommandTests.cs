@@ -7,6 +7,22 @@ using UnityEngine;
 
 namespace Unity.Pipeline.Tests.Runtime
 {
+    public class CommandFailureTests
+    {
+        [Test]
+        public void StructuredValidationDoesNotPromiseArgvDiagnostics()
+        {
+            var response = Models.CommandExecutionResponse.CmdFailure("qa", "Parameter Validation Failed",
+                "Missing argument", Models.CommandExecutionResponse.ValidationFailed);
+            var json = JObject.FromObject(response);
+            Assert.AreEqual("PARAMETER_VALIDATION_FAILED", (string)json["errorCode"]);
+            Assert.AreEqual("Missing argument", (string)json["errorDetails"]);
+            Assert.IsNull(json["argProblems"]);
+            Assert.IsNull(json["commandSchema"]);
+            Assert.IsNull(Models.CommandExecutionResponse.CmdFailure("qa", "failure", "detail").ErrorCode);
+        }
+    }
+
     public class InputDiscoveryTests
     {
         enum Stage { Idle = 0, Running = 10 }

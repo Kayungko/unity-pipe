@@ -170,6 +170,7 @@ func (rt *Runtime) waitForBuild(id string) (any, error) {
 		if rt.Client.Context != nil && rt.Client.Context.Err() != nil &&
 			(failure.Code == protocol.ExitTimeout || failure.Code == protocol.ExitJobCancelled) {
 			failure.Data = map[string]any{"buildId": id, "lastStatus": lastBody, "outcome": "unknown"}
+			failure.MarkOutcomeUnknown()
 		} else if failure.Code == protocol.ExitTimeout {
 			failure.Data = map[string]any{"buildId": id, "lastStatus": lastBody}
 			failure.Message += "; the Editor may still be building"

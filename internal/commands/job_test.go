@@ -168,3 +168,16 @@ func TestJobLogPageRejectsWrongSequence(t *testing.T) {
 		t.Fatalf("wrong log sequence advanced cursor: %d %v", cursor, err)
 	}
 }
+
+func TestJobValidationGuidance(t *testing.T) {
+	body := []byte(`{"jobId":"qa","command":"probe","state":"failed","errorCode":"PARAMETER_VALIDATION_FAILED","errorDetails":"missing field"}`)
+	tr := &scriptedTransport{steps: []protocol.Response{{StatusCode: 200, Body: body}}}
+	_, err := JobCommand().Run(newJobRuntime(tr, 0), []string{"qa"})
+	ue := protocol.AsUpipeError(err)
+	if ue == nil || ue.Code != 20 || ue.Guidance == nil || ue.Guidance.Category != "invalid_arguments" {
+		t.Fatalf("expected job validation error: %+v", ue)
+	}
+	if raw, ok := ue.Data.(json.RawMessage); !ok || !strings.Contains(string(raw), `"errorDetails":"missing field"`) {
+		t.Fatalf("lost job details: %v", ue.Data)
+	}
+}

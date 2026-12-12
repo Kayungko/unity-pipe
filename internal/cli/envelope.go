@@ -26,6 +26,9 @@ func render(err error, opts *options.Options, data ...any) int {
 			writeJSON(envelope{OK: false, Error: ue})
 		} else {
 			fmt.Fprintf(os.Stderr, "upipe: %s\n", ue.Error())
+			if ue.Guidance != nil {
+				fmt.Fprintf(os.Stderr, "hint: %s\n", ue.Guidance.Hint)
+			}
 		}
 		return ue.Code
 	}

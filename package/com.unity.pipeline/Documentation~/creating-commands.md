@@ -77,6 +77,12 @@ Every shipped command carries at least one tag (enforced by `CommandRegistration
 
 A command may carry multiple tags when it genuinely belongs to two families (e.g. `add_scene_to_build` is tagged `scenes` and `build/settings`).
 
+### Failures and recovery
+
+Use `PipelineCommandResult.Fail(message, data)` to return command diagnostics. A handler can set `data.reason` to `"unavailable"` when it lacks a capability, or `"rejected"` when a precondition prevents the operation. Keep the original diagnostics alongside the reason. Never mark an operation rejected if it may already have changed state.
+
+The server retains `COMMAND_REPORTED_FAILURE` for these results. Parameter validation, missing commands and execution exceptions have distinct `errorCode` values. CLI v0.6.2 adds `error.guidance` for agents. A transport failure after dispatch can leave the outcome unknown. Read back state before deciding whether to repeat an operation.
+
 ### Describing parameters
 
 Tag each parameter with `[CliArg]`:

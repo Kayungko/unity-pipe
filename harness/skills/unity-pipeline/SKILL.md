@@ -18,6 +18,8 @@ With CLI v0.6.1 use `upipe help <name> --inputs --json` on the selected target. 
 
 Pipeline 0.6.0-2022.46 describes typed enums in `x-unity-enum`. Prefer names or comma-separated Flags. Numeric command arguments use underlying values. For serialized fields, inspect `get_serialized_fields` descriptors first. Numbers select Unity indices unless `enum_mode=value` is explicit. Use the reported separators and convert decimal value strings to JSON integers without rounding.
 
+With CLI v0.6.2, check optional `error.guidance.category` and `action` after branching on the exit code. For `invalid_arguments`, inspect local usage or live `help <name> --inputs`. For `unavailable`, discover commands on the selected target or check package requirements. For `command_rejected`, inspect preconditions. For `command_failed`, inspect diagnostics and read back state. For `outcome_unknown` or `error.data.outcome == "unknown"`, never replay automatically. Check the existing job, build or target state first. A failure after input injection also requires readback. Hints are advisory and never authorize a retry.
+
 ## 0. Exit codes (branch on these, never parse stderr)
 
 | code | meaning |

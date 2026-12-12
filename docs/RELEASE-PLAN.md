@@ -34,7 +34,7 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.5.5 | 运行报告 `sequence --report-dir` | 在 Editor Play Mode 和 Windows IL2CPP 开发包归档每步结果、截图和本轮日志。复制目录后离线复核失败步骤、实际 UI 变化及图片来源，验收超时、取消、断连和缺图时保留原始操作结果。 |
 | v0.6.0 | 内置命令效果与 `commands --effect` | 分别导出 Editor 和 Windows IL2CPP 开发 Player 的目录。按命令核对声明，四种筛选互斥且并集覆盖完整目录。核对分组、精确帮助、未声明的项目命令、旧包拒绝静默忽略筛选，以及 v0.5.5 命令名和参数兼容。 |
 | v0.6.1 | 参数发现与输入提示，`help <name> --inputs` | 在隔离工程的 Editor 和 Windows IL2CPP 开发 Player 对照必填项、默认值、字符串选项、嵌套枚举及 Flags 与实际绑定。Editor 核对序列化字段索引、显式底层值和无效输入后回读，回归旧版帮助及单信封输出。 |
-| v0.6.2 | 结构化失败与修复指引 | 区分参数错误、命令拒绝、功能不可用和回包丢失。保留单信封 JSON、退出码与结果未知语义，用旧客户端回归。 |
+| v0.6.2 | 结构化失败与修复指引，`error.guidance` | 在 Editor 和 Windows IL2CPP 开发 Player 核对参数错误、命令拒绝、功能不可用、执行失败和异步任务。写入后丢失回包时只执行一次，检查未知结果及状态回读。用旧客户端回归单信封 JSON、原始诊断和退出码。 |
 | v0.6 阶段验收 | 新会话端到端发现 | 仅用候选 CLI、安装后的 Skill 和目标实时目录，从只读发现到选择交互、回读状态、定位失败。核对 Editor 与 Player 的差异，覆盖项目自定义命令。 |
 
 并行候选为 CPU 样本子调用与耗时占比、独立 Profiler 目标连接，以及 Method Reload 在 IL2CPP 下的保留配置。多人编排、Unity 6 原生 Build Profile、云端 Project Service 和 Hub 许可证管理不列入 v1.0 必须项。

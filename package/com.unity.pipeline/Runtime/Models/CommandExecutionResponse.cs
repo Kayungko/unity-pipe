@@ -182,6 +182,19 @@ namespace Unity.Pipeline.Models
             };
         }
 
+        // Distinct from INVALID_COMMAND_ARGS, which promises argv diagnostics
+        // and a command schema. JSON validation and lookup can fail without either.
+        internal const string ValidationFailed = "PARAMETER_VALIDATION_FAILED";
+        internal const string CommandNotFound = "COMMAND_NOT_FOUND";
+        internal const string ExecutionFailed = "COMMAND_EXECUTION_FAILED";
+
+        internal static CommandExecutionResponse CmdFailure(string cmd, string error, string errorDetails, string code)
+        {
+            var response = CmdFailure(cmd, error, errorDetails);
+            response.ErrorCode = code;
+            return response;
+        }
+
         /// <summary>
         /// Create the retryable "server busy" response (sent with HTTP 503): the command was not
         /// executed because the host cannot service it yet — distinguishable from a genuine

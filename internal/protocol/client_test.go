@@ -22,6 +22,9 @@ func TestWriteResponseLossStopsReplay(t *testing.T) {
 				t.Fatalf("unexpected error: %+v", failure)
 			}
 			state, ok := failure.Data.(map[string]string)
+			if g := failure.Guidance; g == nil || g.Category != "outcome_unknown" || g.Action != "verify_state" {
+				t.Fatalf("lost write guidance: %+v", g)
+			}
 			if !ok || state["outcome"] != "unknown" || state["command"] != cmd.name || ft.calls != 1 {
 				t.Fatalf("outcome = %v, calls = %d", failure.Data, ft.calls)
 			}

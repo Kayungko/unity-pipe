@@ -181,6 +181,20 @@ Windows Runner 可使用 [GitHub Actions 模板](examples/ci/unity-windows.yml) 
 
 `upipe schema --json` 可在没有 Editor 时读取本地命令的调用形式、参数类型、默认值和实例要求。例如 `upipe schema watch test --json`。连接 Editor 或开发 Player 后，用 `upipe commands --full --json` 读取实例公布的命令。
 
+### 处理命令失败
+
+CLI v0.6.2 在部分失败的 `error` 中增加可选的 `guidance` 对象。先按原退出码和 `retryable` 分支，再读取 `category` 和 `action`。`hint` 用于给人阅读。原始诊断仍在 `error.data`。
+
+| category | action | 建议 |
+| --- | --- | --- |
+| `invalid_arguments` | `inspect_usage` / `inspect_inputs` | 检查 CLI 选项，或在同一目标用 `help <name> --inputs` 查必填项与可选值 |
+| `unavailable` | `discover_commands` / `check_requirements` | 查目标实时目录，核对运行模式、包依赖及设置 |
+| `command_rejected` | `check_preconditions` | 查看拒绝原因，例如节点被遮挡，解决后重新读取状态 |
+| `command_failed` | `inspect_diagnostics` / `verify_state` | 核对诊断与实际状态，已注入输入时尤其要避免重复操作 |
+| `outcome_unknown` | `verify_state` | 禁止自动重发，按原任务 ID 或目标状态核实结果 |
+
+例如，写操作发送后断连仍保留 `error.data.outcome="unknown"` 和 `retryable=false`。相同类别也可能来自等待超时、取消或无法解析的回包，不能仅凭退出码决定重发。旧包缺少原因码时，CLI 不靠错误文案推断具体原因。`job --no-wait` 仍然返回原始状态快照。
+
 ### 查看命令输入
 
 从 CLI v0.6.1 起，`upipe help <命令名> --inputs --json` 直接返回 `data.inputSchema` 对象。原有 `help` 和 `commands --full` 继续返回 `schema` 字符串。先读 `data.parameters` 的 `required`、`defaultValue`，再查 `inputSchema.properties` 下的嵌套字段和数组元素。

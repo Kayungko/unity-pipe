@@ -30,6 +30,7 @@ type UpipeError struct {
 	Message   string       `json:"message"`
 	Retryable bool         `json:"retryable"`
 	Data      any          `json:"data,omitempty"`
+	Guidance  *Guidance    `json:"guidance,omitempty"`
 	Logs      []CommandLog `json:"-"`
 }
 
@@ -58,10 +59,15 @@ func unknownOutcome(code int, operation, cause string) *UpipeError {
 	if code == ExitProtocol {
 		errorKind = "Protocol"
 	}
-	return &UpipeError{Code: code, Kind: errorKind,
-		Message: fmt.Sprintf("outcome unknown for %s; check the Editor state before retrying: %s", operation, cause),
-		Data:    map[string]string{"outcome": "unknown", "command": operation},
-	}
+	e := &UpipeError{Code: code, Kind: errorKind}
+	e.setUnknownOutcome(operation, cause)
+	return e
+}
+
+func (e *UpipeError) setUnknownOutcome(operation, cause string) {
+	e.Message = fmt.Sprintf("outcome unknown for %s; check the Editor state before retrying: %s", operation, cause)
+	e.Data = map[string]string{"outcome": "unknown", "command": operation}
+	e.MarkOutcomeUnknown()
 }
 
 // ErrAuth reports an authentication failure against the pipeline server.
@@ -77,10 +83,11 @@ func ErrBusy(msg string, data any) *UpipeError {
 // ErrCommandFailed reports a command that executed but failed server-side.
 func ErrCommandFailed(resp *ExecResponse) *UpipeError {
 	e := &UpipeError{
-		Code:    ExitCommandFailed,
-		Kind:    "CommandFailed",
-		Message: resp.ErrorMessage(),
-		Logs:    resp.Logs,
+		Code:     ExitCommandFailed,
+		Kind:     "CommandFailed",
+		Message:  resp.ErrorMessage(),
+		Logs:     resp.Logs,
+		Guidance: commandGuidance(resp.Command, resp.ErrorCode, resp.Result),
 	}
 	if len(resp.Result) > 0 {
 		e.Data = json.RawMessage(resp.Result)

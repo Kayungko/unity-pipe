@@ -59,8 +59,7 @@ func (c *PipelineClient) exchange(req Request, operation string) (Response, erro
 		if c.Context != nil && c.Context.Err() != nil {
 			failure := stoppedRequest(c.Context.Err())
 			if operation != "" && !errors.As(err, &notSent) {
-				unknown := unknownOutcome(ExitConnectionLost, operation, failure.Message)
-				failure.Message, failure.Data = unknown.Message, unknown.Data
+				failure.setUnknownOutcome(operation, failure.Message)
 			}
 			return Response{}, failure
 		}
@@ -68,8 +67,7 @@ func (c *PipelineClient) exchange(req Request, operation string) (Response, erro
 			timeout := ErrTimeout("binary command request deadline exceeded")
 			timeout.Retryable = false
 			if operation != "" && !errors.As(err, &notSent) {
-				unknown := unknownOutcome(ExitConnectionLost, operation, "request deadline exceeded")
-				timeout.Message, timeout.Data = unknown.Message, unknown.Data
+				timeout.setUnknownOutcome(operation, "request deadline exceeded")
 			}
 			return Response{}, timeout
 		}
@@ -93,14 +91,23 @@ func (c *PipelineClient) exchange(req Request, operation string) (Response, erro
 		if resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusTooManyRequests {
 			msg := firstNonEmpty(env.ErrorDetails, env.Message, "server busy (settling or job queue full)")
 			var data any // server envelope body, when present
-			if len(resp.Body) > 0 {
+			if json.Valid(resp.Body) {
 				data = json.RawMessage(resp.Body)
 			}
 			return resp, ErrBusy(msg, data)
 		}
 		msg := firstNonEmpty(env.ErrorDetails, env.Error, fmt.Sprintf("HTTP %d from %s", resp.StatusCode, req.Path))
-		return resp, &UpipeError{Code: ExitCommandFailed, Kind: "CommandFailed", Message: msg,
-			Data: json.RawMessage(resp.Body)}
+		failure := &UpipeError{Code: ExitCommandFailed, Kind: "CommandFailed", Message: msg}
+		if json.Valid(resp.Body) {
+			failure.Data = json.RawMessage(resp.Body)
+		}
+		if req.Path == "/api/exec" {
+			failure.Guidance = commandGuidance(env.Command, env.ErrorCode, env.Result)
+			if operation != "" && failure.Data == nil {
+				failure.setUnknownOutcome(operation, msg)
+			}
+		}
+		return resp, failure
 	}
 	return resp, nil
 }
