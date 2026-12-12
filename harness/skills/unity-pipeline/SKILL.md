@@ -188,7 +188,7 @@ Use exact unique targets. Query aliases bind only within the run. Interactions a
 
 With CLI v0.5.5 and Pipeline `0.6.0-2022.44`, add `--report-dir <new-directory>` to a sequence. Check for `console` and either Editor `capture_game_view` or Player `runtime_screenshot`. Allow time for per-step capture. Copy the entire output folder to review `index.html` offline or parse `report.json`. Treat screenshots, inputs and logs as sensitive.
 
-Branch on the original exit code. Inspect `data.report` or `error.data.report` for `status: partial` and warnings. Missing evidence never authorizes a retry. Player images with `source: rerender` reconstruct an empty buffer using one Built-in camera and temporary Overlay bindings. This can invoke rendering callbacks. Only `source: screen` records the displayed frame.
+Branch on the original exit code. Inspect `data.report` or `error.data.report` for `status: partial` and warnings. Missing evidence never authorizes a retry. Player images with `source: rerender` reconstruct an empty buffer using one full-screen Built-in camera or, from Pipeline `0.6.0-2022.54`, a single URP Base camera with its Overlay stack. Explicit `allow_rerender: true` permits temporary Canvas bindings and layer changes. The sequence report requests this fallback. Multiple active Base cameras or unowned Overlays are rejected. This can invoke rendering callbacks. Only `source: screen` records the displayed frame.
 
 ### Wait for a runtime condition
 

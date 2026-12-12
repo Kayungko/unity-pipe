@@ -8,6 +8,7 @@ using Unity.Pipeline.Commands;
 using Unity.Pipeline.Runtime.Telemetry;
 using UnityEngine;
 using UnityEngine.Profiling;
+using UnityEngine.Rendering;
 using Unity.Profiling.Memory;
 
 namespace Unity.Pipeline.Runtime.Commands
@@ -17,7 +18,7 @@ namespace Unity.Pipeline.Runtime.Commands
         [CliCommand("runtime_screenshot", "Read the composited development Player screen as an inline PNG, including overlay UI.",
             RuntimeOnly = true, MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "capture" })]
         public static async System.Threading.Tasks.Task<PipelineCommandResult> Capture(
-            [CliArg("allow_rerender", "Allow one Built-in camera render with temporary overlay binding if the screen is empty.")] bool allowRerender = false)
+            [CliArg("allow_rerender", "Allow an empty screen to be re-rendered with one full-screen Built-in camera or URP Base stack and temporary Overlay bindings.")] bool allowRerender = false)
         {
             var driver = RuntimePipelineBootstrap.Instance;
             if (Application.isEditor || !Debug.isDebugBuild || !driver || !driver.isActiveAndEnabled ||
@@ -83,34 +84,130 @@ namespace Unity.Pipeline.Runtime.Commands
         }
 
         // Hidden Windows Players can return a completely transparent backbuffer.
-        // Only reconstruct the simple case. Never present a partial stack as the screen.
+        // Do not depend on the optional URP package in Built-in projects.
+        // A single Base must account for every enabled on-screen Overlay.
+        static Camera ResolveStack(Camera[] cameras, out Camera last)
+        {
+            var type = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            var renderType = type?.GetProperty("renderType");
+            var stackProperty = type?.GetProperty("cameraStack");
+            if (renderType == null || stackProperty == null)
+                throw new InvalidOperationException("URP camera stack metadata is unavailable.");
+
+            Camera root = null;
+            Component rootData = null;
+            var overlays = new HashSet<Camera>();
+            foreach (var candidate in cameras)
+            {
+                var data = candidate.GetComponent(type);
+                var role = data ? renderType.GetValue(data)?.ToString() : "Base";
+                if (role == "Overlay")
+                    overlays.Add(candidate);
+                else if (role == "Base" && !root)
+                {
+                    root = candidate;
+                    rootData = data;
+                }
+                else
+                    throw new InvalidOperationException("Re-rendering requires exactly one URP Base camera.");
+            }
+            if (!root)
+                throw new InvalidOperationException("No on-screen URP Base camera.");
+
+            last = root;
+            if (rootData && stackProperty.GetValue(rootData) is IEnumerable<Camera> stack)
+            {
+                foreach (var overlay in stack)
+                {
+                    if (!overlay || !overlay.isActiveAndEnabled) continue;
+                    if (!overlays.Remove(overlay))
+                        throw new InvalidOperationException("Ambiguous URP camera stack.");
+                    last = overlay;
+                }
+            }
+            if (overlays.Count != 0)
+                throw new InvalidOperationException("An active Overlay camera is outside the URP stack.");
+            return root;
+        }
+
+        static int UnusedLayer()
+        {
+            var used = 0;
+            foreach (var t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                used |= 1 << t.gameObject.layer;
+            for (var layer = 31; layer >= 8; --layer)
+                if ((used & (1 << layer)) == 0)
+                    return layer;
+            throw new InvalidOperationException("No unused layer to isolate the Overlay UI.");
+        }
+
+        static void RenderStack(Camera camera, RenderTexture target, bool hasUI)
+        {
+            var request = new RenderPipeline.StandardRequest { destination = target };
+            if (!RenderPipeline.SupportsRenderRequest(camera, request))
+                throw new InvalidOperationException("The Base camera cannot render a full URP stack.");
+            void EmitUI(ScriptableRenderContext context, Camera current)
+            {
+                if (current.cameraType == CameraType.Game || current.cameraType == CameraType.VR)
+                    ScriptableRenderContext.EmitGeometryForCamera(current);
+            }
+            if (hasUI) RenderPipelineManager.beginCameraRendering += EmitUI;
+            try
+            {
+                RenderPipeline.SubmitRenderRequest(camera, request);
+            }
+            finally
+            {
+                if (hasUI) RenderPipelineManager.beginCameraRendering -= EmitUI;
+            }
+        }
+
         static void RenderOffscreen(Texture2D image)
         {
             var cameras = Camera.allCameras.Where(c => c.targetDisplay == 0 && !c.targetTexture).ToArray();
-            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline || cameras.Length != 1 ||
-                cameras[0].rect != new Rect(0, 0, 1, 1))
-                throw new InvalidOperationException("An empty screen can only be re-rendered with one full-screen Built-in camera.");
-            var camera = cameras[0];
+            var pipeline = GraphicsSettings.currentRenderPipeline;
+            var urp = pipeline && pipeline.GetType().FullName == "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset";
+            if (!urp && (pipeline || cameras.Length != 1))
+                throw new InvalidOperationException("Re-rendering requires one Built-in camera or one URP stack.");
+            Camera uiCamera = null;
+            var camera = urp ? ResolveStack(cameras, out uiCamera) : cameras[0];
+            if (!urp) uiCamera = camera;
+            if (camera.rect != new Rect(0, 0, 1, 1))
+                throw new InvalidOperationException("Re-rendering requires a full-screen camera.");
+
             var overlays = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
                 .Where(c => c.isActiveAndEnabled && c.isRootCanvas && c.targetDisplay == 0 &&
                     c.renderMode == RenderMode.ScreenSpaceOverlay)
                 .Select(c => (canvas: c, c.worldCamera, c.planeDistance)).ToArray();
-            if (overlays.Any(o => o.canvas.GetComponentsInChildren<CanvasRenderer>().Any(
-                r => (camera.cullingMask & (1 << r.gameObject.layer)) == 0)))
+            var mask = uiCamera.cullingMask;
+            var remap = overlays.Any(o => o.canvas.GetComponentsInChildren<CanvasRenderer>().Any(
+                r => (mask & (1 << r.gameObject.layer)) == 0));
+            if (remap && !urp)
                 throw new InvalidOperationException("Camera mask excludes overlay UI.");
+
+            // Keep an Overlay-only camera from also rendering unrelated objects on the UI layer.
+            var layers = remap ? overlays.SelectMany(o => o.canvas.GetComponentsInChildren<Transform>(true))
+                .Select(t => (t.gameObject, t.gameObject.layer)).ToArray() : Array.Empty<(GameObject gameObject, int layer)>();
+            var temporaryLayer = remap ? UnusedLayer() : -1;
             var previous = RenderTexture.active;
             var target = RenderTexture.GetTemporary(image.width, image.height, 24, RenderTextureFormat.ARGB32);
             try
             {
+                if (remap)
+                {
+                    uiCamera.cullingMask = mask | (1 << temporaryLayer);
+                    foreach (var item in layers) item.gameObject.layer = temporaryLayer;
+                }
                 camera.targetTexture = target;
                 foreach (var item in overlays)
                 {
                     item.canvas.renderMode = RenderMode.ScreenSpaceCamera;
-                    item.canvas.worldCamera = camera;
-                    item.canvas.planeDistance = camera.nearClipPlane + 0.01f;
+                    item.canvas.worldCamera = uiCamera;
+                    item.canvas.planeDistance = uiCamera.nearClipPlane + 0.01f;
                 }
                 Canvas.ForceUpdateCanvases();
-                camera.Render();
+                if (urp) RenderStack(camera, target, overlays.Length > 0);
+                else camera.Render();
                 RenderTexture.active = target;
                 image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0, false);
             }
@@ -119,6 +216,12 @@ namespace Unity.Pipeline.Runtime.Commands
                 if (camera) camera.targetTexture = null;
                 RenderTexture.active = previous;
                 RenderTexture.ReleaseTemporary(target);
+                if (remap)
+                {
+                    if (uiCamera) uiCamera.cullingMask = mask;
+                    foreach (var item in layers)
+                        if (item.gameObject) item.gameObject.layer = item.layer;
+                }
                 foreach (var item in overlays)
                 {
                     if (!item.canvas) continue;
