@@ -64,13 +64,46 @@ namespace Unity.Pipeline.Editor.Commands.Capture
 
             var clock = Stopwatch.StartNew();
             var (target, status) = ProbeScreenCapture(view);
-            // A new Game view may need an editor update before its view and render target exist.
-            while (opened && view != null && (target == null || (requireFreshFrame && status != "fresh")) &&
-                Application.isPlaying && clock.ElapsedMilliseconds < GameViewOpenWaitMs)
+            // During continuous Play Mode rendering a synchronous repaint can be skipped.
+            // For a strict capture, also watch the selected Game view between editor ticks.
+            RenderTexture observed = null;
+            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+            const BindingFlags shared = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+            var renderingView = PlayModeViewType?.GetMethod("GetRenderingView", shared);
+            var display = PlayModeViewType?.GetProperty("targetDisplay", instance);
+            var texture = PlayModeViewType?.GetField("m_TargetTexture", instance);
+            void Observe(Camera camera)
             {
-                await Task.Delay(CapturePollMs);
-                PipelineCancellation.ThrowIfCancellationRequested();
-                (target, status) = ProbeScreenCapture(view);
+                if (view != null && camera != null && camera.cameraType == CameraType.Game && !camera.targetTexture &&
+                    ReferenceEquals(renderingView?.Invoke(null, null), view) &&
+                    display?.GetValue(view) is int index && index == camera.targetDisplay)
+                    observed = texture?.GetValue(view) as RenderTexture;
+            }
+            void ObserveFrame(ScriptableRenderContext context, Camera[] cameras)
+            {
+                foreach (var camera in cameras) Observe(camera);
+            }
+            if (requireFreshFrame && status != "fresh")
+            {
+                Camera.onPostRender += Observe;
+                RenderPipelineManager.endFrameRendering += ObserveFrame;
+            }
+            try
+            {
+                while (view != null && ((opened && target == null) || (requireFreshFrame && status != "fresh")) &&
+                    Application.isPlaying && clock.ElapsedMilliseconds < GameViewOpenWaitMs)
+                {
+                    await Task.Delay(CapturePollMs);
+                    PipelineCancellation.ThrowIfCancellationRequested();
+                    (target, status) = ProbeScreenCapture(view);
+                    if (target != null && target == observed)
+                        status = "fresh";
+                }
+            }
+            finally
+            {
+                Camera.onPostRender -= Observe;
+                RenderPipelineManager.endFrameRendering -= ObserveFrame;
             }
             RequireScreenCapture();
             PipelineCancellation.ThrowIfCancellationRequested();

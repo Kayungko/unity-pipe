@@ -16,10 +16,63 @@ index ec34ef1..9785448 100644
  Get comprehensive runtime application status.
 
 diff --git a/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs b/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
-index 82a608d..692265e 100644
+index 82a608d..d75aa08 100644
 --- a/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
 +++ b/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
-@@ -143,6 +143,13 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+@@ -64,13 +64,46 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+
+             var clock = Stopwatch.StartNew();
+             var (target, status) = ProbeScreenCapture(view);
+-            // A new Game view may need an editor update before its view and render target exist.
+-            while (opened && view != null && (target == null || (requireFreshFrame && status != "fresh")) &&
+-                Application.isPlaying && clock.ElapsedMilliseconds < GameViewOpenWaitMs)
++            // During continuous Play Mode rendering a synchronous repaint can be skipped.
++            // For a strict capture, also watch the selected Game view between editor ticks.
++            RenderTexture observed = null;
++            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
++            const BindingFlags shared = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
++            var renderingView = PlayModeViewType?.GetMethod("GetRenderingView", shared);
++            var display = PlayModeViewType?.GetProperty("targetDisplay", instance);
++            var texture = PlayModeViewType?.GetField("m_TargetTexture", instance);
++            void Observe(Camera camera)
++            {
++                if (view != null && camera != null && camera.cameraType == CameraType.Game && !camera.targetTexture &&
++                    ReferenceEquals(renderingView?.Invoke(null, null), view) &&
++                    display?.GetValue(view) is int index && index == camera.targetDisplay)
++                    observed = texture?.GetValue(view) as RenderTexture;
++            }
++            void ObserveFrame(ScriptableRenderContext context, Camera[] cameras)
+             {
+-                await Task.Delay(CapturePollMs);
+-                PipelineCancellation.ThrowIfCancellationRequested();
+-                (target, status) = ProbeScreenCapture(view);
++                foreach (var camera in cameras) Observe(camera);
++            }
++            if (requireFreshFrame && status != "fresh")
++            {
++                Camera.onPostRender += Observe;
++                RenderPipelineManager.endFrameRendering += ObserveFrame;
++            }
++            try
++            {
++                while (view != null && ((opened && target == null) || (requireFreshFrame && status != "fresh")) &&
++                    Application.isPlaying && clock.ElapsedMilliseconds < GameViewOpenWaitMs)
++                {
++                    await Task.Delay(CapturePollMs);
++                    PipelineCancellation.ThrowIfCancellationRequested();
++                    (target, status) = ProbeScreenCapture(view);
++                    if (target != null && target == observed)
++                        status = "fresh";
++                }
++            }
++            finally
++            {
++                Camera.onPostRender -= Observe;
++                RenderPipelineManager.endFrameRendering -= ObserveFrame;
+             }
+             RequireScreenCapture();
+             PipelineCancellation.ThrowIfCancellationRequested();
+@@ -143,6 +176,13 @@ namespace Unity.Pipeline.Editor.Commands.Capture
              if (requireFreshFrame && warning != null)
                  throw new InvalidOperationException(warning + " Make the Game view visible and let it render before retrying.");
 
