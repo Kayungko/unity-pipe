@@ -470,6 +470,8 @@ upipe preview-batch --config visual-check.json --output-dir artifacts/session-01
 
 ## 快速开始
 
+从 v0.9.2 起可用 `upipe doctor` 离线核对 CLI、工程、UPM 和随包 Skill。详见 [Windows 安装、升级与诊断](docs/WINDOWS-INSTALL.md)。
+
 ### 前置条件
 
 - 一个会动手干活的 AI 助手：**AI Mana / Claude Code** 或 **Codex**（下称 harness，AI 能跑命令、能改文件）；

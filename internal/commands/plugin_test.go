@@ -72,17 +72,25 @@ func TestInstallSkillsLifecycle(t *testing.T) {
 		t.Fatalf("first install: backups=%v files=%d verified=%v err=%v", backups, files, verified, err)
 	}
 
+	backups, files, verified, err = installSkills(os.DirFS(src), []string{"unity-pipeline", "unity-router"}, target)
+	if err != nil || files != 0 || !verified || len(backups) != 0 {
+		t.Fatalf("identical re-install: backups=%v files=%d verified=%v err=%v", backups, files, verified, err)
+	}
+	if _, err := os.Stat(target + "-backup"); !os.IsNotExist(err) {
+		t.Fatalf("identical re-install created a backup directory: %v", err)
+	}
+
 	// Re-install with changed source content: old dirs are backed up (moved,
 	// not deleted) and new content lands.
 	if err := os.WriteFile(filepath.Join(src, "unity-pipeline", "SKILL.md"), []byte("skill: v2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	backups, files, verified, err = installSkills(os.DirFS(src), []string{"unity-pipeline", "unity-router"}, target)
-	if err != nil || files != 2 || !verified {
+	if err != nil || files != 1 || !verified {
 		t.Fatalf("re-install: files=%d verified=%v err=%v", files, verified, err)
 	}
-	if len(backups) != 2 {
-		t.Fatalf("expected 2 backups on re-install, got %v", backups)
+	if len(backups) != 1 || !strings.HasPrefix(backups[0], "unity-pipeline-") {
+		t.Fatalf("expected only the changed Skill to be backed up, got %v", backups)
 	}
 	// Backups must live in a sibling dir, NOT inside the skills dir.
 	entries, _ := os.ReadDir(target)

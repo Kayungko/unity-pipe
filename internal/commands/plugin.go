@@ -443,11 +443,75 @@ func listSkillDirs(source fs.FS) ([]string, error) {
 	return out, nil
 }
 
-// installSkills backs up existing dirs, copies, and SHA256-verifies.
+// skillMatches checks the entire tree, including references. Extra files and
+// symlinks must not hide a changed installation or cause reads outside it.
+func skillMatches(source fs.FS, skill, target string) (bool, error) {
+	disk := os.DirFS(target)
+	var compare func(string) (bool, error)
+	compare = func(dir string) (bool, error) {
+		want, err := fs.ReadDir(source, dir)
+		if err != nil {
+			return false, err
+		}
+		got, err := fs.ReadDir(disk, dir)
+		if err != nil || len(want) != len(got) {
+			return false, err
+		}
+		for i, entry := range want {
+			other := got[i]
+			if entry.Name() != other.Name() || entry.Type() != other.Type() {
+				return false, nil
+			}
+			name := dir + "/" + entry.Name()
+			if entry.IsDir() {
+				if same, err := compare(name); err != nil || !same {
+					return false, err
+				}
+				continue
+			}
+			if !entry.Type().IsRegular() {
+				return false, nil
+			}
+			a, err := fs.ReadFile(source, name)
+			if err != nil {
+				return false, err
+			}
+			b, err := fs.ReadFile(disk, name)
+			if err != nil || sha256.Sum256(a) != sha256.Sum256(b) {
+				return false, err
+			}
+		}
+		return true, nil
+	}
+	info, err := os.Lstat(filepath.Join(target, skill))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil || !info.IsDir() {
+		return false, err
+	}
+	return compare(skill)
+}
+
+// installSkills backs up changed dirs, copies, and SHA256-verifies.
 // Backups land OUTSIDE the skills directory (a sibling <skills>-backup dir) —
 // harnesses scan every subdirectory of skills/, so .bak folders inside would
 // surface as duplicate skills.
 func installSkills(source fs.FS, skills []string, target string) ([]string, int, bool, error) {
+	var changed []string
+	for _, skill := range skills {
+		same, err := skillMatches(source, skill, target)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		if !same {
+			changed = append(changed, skill)
+		}
+	}
+	if len(changed) == 0 {
+		return nil, 0, true, nil
+	}
+	skills = changed
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		return nil, 0, false, err
 	}

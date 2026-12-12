@@ -75,6 +75,7 @@ func All() []SubCommand {
 		JobCancelCommand(),
 		ProgressCommand(),
 		PkgStatusCommand(),
+		DoctorCommand(),
 		PkgInstallCommand(),
 		PluginCommand(),
 		PluginUninstallCommand(),
@@ -105,7 +106,7 @@ func attachHelpCapture(fs *flag.FlagSet, o *options.Options) {
 // RequiresProjectPath reports whether dispatch requires an explicit project root.
 func (sc SubCommand) RequiresProjectPath() bool {
 	switch sc.Name {
-	case "link-xml", "catalog", "open", "run", "watch", "watch preview", "workflow", "watch workflow", "build-run", "compile", "wait", "wait ready", "wait test", "wait compile", "wait build", "wait operation":
+	case "doctor", "link-xml", "catalog", "open", "run", "watch", "watch preview", "workflow", "watch workflow", "build-run", "compile", "wait", "wait ready", "wait test", "wait compile", "wait build", "wait operation":
 		return true
 	}
 	return false
