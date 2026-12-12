@@ -68,6 +68,12 @@ upipe workflow run --config flow.json --project-path $project --output-dir "$rep
 
 也可把 `recompile`、`test`、`build` 的 `--no-wait --json` 原始回执交给 `wait operation --from receipt.json --project-path $project --json`。超时 21 或取消 22 只结束等待。Editor 覆盖旧状态后需要人工核对，不能将最新任务的结果算在之前的提交上。
 
+### 同一目录中的 Player
+
+Windows Player 会在产物目录写入连接文件。若要操作已运行的实例，用 `upipe --player-path $playerPath --json sequence --file $steps`。工作流的 `sequence` 步骤会自行启动并回收 Player。与 `player-run` 一样，检测到该目录已有活动实例时返回 13。保留原实例及连接文件，等它退出或改用单独的产物目录。不要因为返回 13 就结束用户进程。
+
+若工作流失败，先保留本次 JSON 和步骤报告。对缺少成功回执的序列执行 `--resume` 会返回 30，且可能更新步骤目录中的 `error.json`。先核对现场，再决定是否另起一次运行。
+
 ### 隐藏开发包的截图
 
 操作序列报告会请求允许重渲染。单独调用时，先用 `runtime_screenshot` 读取原画面。如果隐藏窗口返回全透明空帧，且允许重新渲染场景，可显式开启回退。
@@ -96,6 +102,6 @@ upipe --project-path $project --json exec set_runtime_pipeline_settings --params
 upipe --project-path $project --json exec get_runtime_pipeline_settings
 ```
 
-进入新的 Play Mode 会话，在已编译的 `[HotReload]` 方法上仅修改方法体。调用 `reload_file` 或 `reload_file_editor_interpreter`，传入工程相对路径 `filename`。同时检查退出码、`data.result.success` 和真实运行值。若外层成功但内层返回 `No Methods Applied`，检查设置、Play Mode 和方法注册。签名变化被拒绝后应保留上一次生效的行为。回滚时恢复原始源码并再次应用，回读确认。
+用 `editor_play` 进入新的 Play Mode 会话。检查 `editor_status` 中的 `playMode=playing`，此时 `status` 也可以是 `playing`。在已编译的 `[HotReload]` 方法上仅修改方法体。调用 `reload_file` 或 `reload_file_editor_interpreter`，传入工程相对路径 `filename`。同时检查退出码、`data.result.success` 和真实运行值。若外层成功但内层返回 `No Methods Applied`，检查设置、Play Mode 和方法注册。签名变化被拒绝后应保留上一次生效的行为。回滚时恢复原始源码并再次应用。即使 `Items` 为空，也可能已经撤销了旧覆盖，检查 `message` 并回读运行值。
 
 该设置会影响后续构建。若只为本次验证临时启用，退出自己启动的 Play Mode 后，在 Edit Mode 恢复原值并回读。不要自动改动正在使用的工程。
