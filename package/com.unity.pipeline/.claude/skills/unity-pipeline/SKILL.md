@@ -219,9 +219,28 @@ Require active Input System (new or Both) and an enabled device. For uGUI check 
 
 ## 3. Runtime hot reload
 
-Start Editor Play Mode with `editor_play`, or use a Development Player with
-runtime Pipeline enabled. Use `editor_stop` to exit Play Mode only if you
-started it. Check the target's `commands --full` first.
+Check the target's `commands --full` first. In **Edit Mode**, read
+`exec get_runtime_pipeline_settings` and record `data.result.values`.
+On Unity 2022.3, Editor Play Mode needs `enableInBuilds=true` to register
+hot reload methods. With the default settings, compilation can succeed
+while the method still runs its old body (`No Methods Applied`).
+`autoStart` controls server startup. Editor hot reload also works with it off.
+
+This setting persists and affects later builds. Only change it in a project
+where the user permits that change. For an isolated Editor test starting
+with the runtime disabled, preview the change, apply it and read it back:
+
+```powershell
+upipe --project-path $project --json exec set_runtime_pipeline_settings --params '{"settings":{"enableInBuilds":true,"autoStart":false},"dry_run":true}'
+upipe --project-path $project --json exec set_runtime_pipeline_settings --params '{"settings":{"enableInBuilds":true,"autoStart":false},"confirm":true}'
+upipe --project-path $project --json exec get_runtime_pipeline_settings
+```
+
+Start a fresh Play Mode session with `editor_play`. For a Development
+Player, keep the project's intended server startup and connection settings.
+After a temporary Editor test, even on failure, stop only a session you
+started (`editor_stop`), restore changed settings to their recorded values
+in Edit Mode and verify them. Leave existing user sessions running.
 
 ### In-place reload of a tagged method
 
