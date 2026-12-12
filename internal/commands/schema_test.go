@@ -25,7 +25,7 @@ func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 		required           bool
 	}{
 		{"watch", "debounce", "duration", "750ms", false},
-		{"watch", "filter", "string", "", true},
+		{"watch", "filter", "string", "", false},
 		{"wait ready", "after-code-load", "integer", -1, false},
 		{"wait test", "run-id", "string", "", true},
 		{"wait runtime", "condition", "string", "", true},

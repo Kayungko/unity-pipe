@@ -42,6 +42,12 @@ func WatchCommand() SubCommand {
 		Run: func(rt *Runtime, args []string) (any, error) {
 			flags := newFlagSet("upipe watch")
 			unity := flags.String("unity", "", "path to the Unity Editor executable")
+			assets := flags.Bool("assets", false, "include saved visual assets")
+			limit := flags.Int("max-rounds", 0, "stop after N rounds, 0 watches continuously")
+			affected := flags.Bool("affected", false, "select affected tests from revision snapshots")
+			source := attachAssetSource(flags)
+			from := flags.String("from", "", "base revision")
+			to := flags.String("to", "", "target revision")
 			filter := flags.String("filter", "", "test name filter (case-insensitive partial match)")
 			mode := flags.String("mode", "editor", "editor | playmode | all")
 			output := flags.String("output-dir", "", "new directory for per-round Editor logs, NUnit XML and JSON results")
@@ -54,8 +60,8 @@ func WatchCommand() SubCommand {
 			if len(rest) != 1 || rest[0] != "test" {
 				return nil, usageErr("watch: expected the 'test' subcommand")
 			}
-			if *unity == "" || strings.TrimSpace(*filter) == "" || *output == "" || rt.Opts.ProjectPath == "" {
-				return nil, usageErr("watch test: --unity, --project-path, --filter and --output-dir are required")
+			if *unity == "" || (*affected == (strings.TrimSpace(*filter) != "")) || (!*affected && (*from != "" || *to != "" || source.p4.Root != "" || source.p4.Port != "" || source.p4.Client != "" || source.p4.User != "")) || *output == "" || rt.Opts.ProjectPath == "" {
+				return nil, usageErr("watch test: --unity, --project-path, one of --filter or --affected --from REV --to REV, and --output-dir are required")
 			}
 			if *debounce <= 0 || rt.Opts.Timeout < 0 {
 				return nil, usageErr("watch test: durations must be positive (zero timeout uses the default)")
@@ -73,25 +79,46 @@ func WatchCommand() SubCommand {
 			if err != nil {
 				return nil, usageErr("watch test: invalid --output-dir: " + err.Error())
 			}
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
-			snapshot, err := readWatchFiles(ctx, rt.ProjectPath)
-			if ctx.Err() != nil {
-				return nil, protocol.ErrJobCancelled("test watch cancelled")
+			args = []string{"--mode", *mode, "--require-match"}
+			if *affected {
+				if err := source.validate(*from, *to); err != nil {
+					return nil, err
+				}
+				args = append(args, "--affected", "--from="+*from, "--to="+*to)
+				if source.p4.Root != "" {
+					args = append(args, "--p4-root="+source.p4.Root, "--p4-ops="+source.p4.Script, "--p4-port="+source.p4.Port, "--p4-user="+source.p4.User, "--p4-client="+source.p4.Client)
+				}
+			} else {
+				args = append(args, "--filter="+*filter)
 			}
-			if err != nil {
-				return nil, err
-			}
-			if err := os.Mkdir(directory, 0755); err != nil {
-				return nil, usageErr("watch test: cannot create --output-dir: " + err.Error())
-			}
-			testArgs := []string{"--mode", *mode, "--filter=" + *filter, "--require-match"}
-			return watchTests(ctx, rt, *unity, directory, *debounce, snapshot, testArgs)
-		},
-	}
+			return watchProject(rt, directory, *debounce, *assets, *limit, func(ctx context.Context, dir string) (any, error) {
+				testArgs := append(append([]string{}, args...), "--nunit", filepath.Join(dir, "nunit.xml"))
+				return runBatchEditorContext(ctx, rt, *unity, filepath.Join(dir, "editor.log"), TestCommand(), testArgs, nil)
+			})
+		}}
 }
 
-func watchTests(ctx context.Context, rt *Runtime, unity, directory string, debounce time.Duration, files map[string]watchedFile, args []string) (any, error) {
+type roundAction func(context.Context, string) (any, error)
+
+func watchProject(rt *Runtime, directory string, debounce time.Duration, assets bool, limit int, run roundAction) (any, error) {
+	if limit < 0 || debounce <= 0 || rt.Opts.Timeout < 0 {
+		return nil, usageErr("watch: invalid debounce, timeout or round limit")
+	}
+	if rel, err := filepath.Rel(rt.ProjectPath, directory); err == nil && filepath.IsLocal(rel) && assets {
+		return nil, usageErr("watch: put output outside the project")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	files, err := scanWatchFiles(ctx, rt.ProjectPath, assets)
+	if ctx.Err() != nil {
+		return nil, protocol.ErrJobCancelled("watch cancelled")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(directory, 0755); err != nil {
+		return nil, usageErr("watch: cannot create --output-dir: " + err.Error())
+	}
 	summary := watchSummary{OutputDirectory: directory}
 	state := watchChanges{files: files}
 	fmt.Fprintf(os.Stderr, "Watching %s for Unity source changes. Reports: %s\n", rt.ProjectPath, directory)
@@ -103,7 +130,7 @@ func watchTests(ctx context.Context, rt *Runtime, unity, directory string, debou
 			continue
 		case <-tick.C:
 		}
-		current, err := readWatchFiles(ctx, rt.ProjectPath)
+		current, err := scanWatchFiles(ctx, rt.ProjectPath, assets)
 		if ctx.Err() != nil {
 			break
 		}
@@ -116,7 +143,7 @@ func watchTests(ctx context.Context, rt *Runtime, unity, directory string, debou
 
 		// Keep rounds sequential. The next scan compares against the state
 		// consumed here, so saves during a round can schedule the next one.
-		round, err := watchTestRound(ctx, rt, unity, directory, summary.Rounds+1, args)
+		round, err := watchOneRound(ctx, directory, summary.Rounds+1, run)
 		if err != nil {
 			return nil, err
 		}
@@ -130,21 +157,28 @@ func watchTests(ctx context.Context, rt *Runtime, unity, directory string, debou
 		default:
 			summary.Failed++
 		}
+		if limit > 0 && summary.Rounds >= limit {
+			if round.Error != nil {
+				failure := *round.Error
+				failure.Data = summary
+				return nil, &failure
+			}
+			return summary, nil
+		}
 	}
-	err := protocol.ErrJobCancelled("test watch cancelled")
-	err.Data = summary
-	return nil, err
+	failure := protocol.ErrJobCancelled("watch cancelled")
+	failure.Data = summary
+	return nil, failure
 }
 
-func watchTestRound(ctx context.Context, rt *Runtime, unity, directory string, number int, args []string) (*watchRound, error) {
+func watchOneRound(ctx context.Context, directory string, number int, run roundAction) (*watchRound, error) {
 	dir := filepath.Join(directory, fmt.Sprintf("round-%03d", number))
 	if err := os.Mkdir(dir, 0755); err != nil {
 		return nil, fmt.Errorf("create watch round directory: %w", err)
 	}
 	nunit := filepath.Join(dir, "nunit.xml")
-	fmt.Fprintf(os.Stderr, "Starting test round %d. Reports: %s\n", number, dir)
-	testArgs := append(append([]string{}, args...), "--nunit", nunit)
-	data, testErr := runBatchEditorContext(ctx, rt, unity, filepath.Join(dir, "editor.log"), TestCommand(), testArgs, nil)
+	fmt.Fprintf(os.Stderr, "Starting round %d. Reports: %s\n", number, dir)
+	data, testErr := run(ctx, dir)
 	round := &watchRound{Number: number, Data: data}
 	if testErr != nil {
 		round.Error = protocol.AsUpipeError(testErr)
@@ -165,7 +199,7 @@ func watchTestRound(ctx context.Context, rt *Runtime, unity, directory string, n
 	if err := os.Rename(staged, filepath.Join(dir, "result.json")); err != nil {
 		return nil, fmt.Errorf("publish watch round result: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "Test round %d finished with exit %d. Reports: %s\n", number, round.ExitCode, dir)
+	fmt.Fprintf(os.Stderr, "Round %d finished with exit %d. Reports: %s\n", number, round.ExitCode, dir)
 	return round, nil
 }
 
@@ -193,6 +227,9 @@ func (state *watchChanges) ready(files map[string]watchedFile, now time.Time, qu
 }
 
 func readWatchFiles(ctx context.Context, project string) (map[string]watchedFile, error) {
+	return scanWatchFiles(ctx, project, false)
+}
+func scanWatchFiles(ctx context.Context, project string, assets bool) (map[string]watchedFile, error) {
 	files := make(map[string]watchedFile)
 	for _, name := range []string{"Assets", "Packages"} {
 		root := filepath.Join(project, name)
@@ -206,7 +243,7 @@ func readWatchFiles(ctx context.Context, project string) (map[string]watchedFile
 			if err != nil {
 				return err
 			}
-			if !entry.Type().IsRegular() || !watchTestSource(name, entry.Name()) {
+			if !entry.Type().IsRegular() || !(watchTestSource(name, entry.Name()) || assets && watchVisualAsset(entry.Name())) {
 				return nil
 			}
 			info, err := entry.Info()
@@ -232,4 +269,12 @@ func watchTestSource(root, name string) bool {
 		return true
 	}
 	return root == "Packages" && (name == "manifest.json" || name == "package.json")
+}
+
+func watchVisualAsset(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".unity", ".prefab", ".asset", ".mat", ".shader", ".shadergraph", ".png", ".jpg", ".jpeg", ".psd", ".tga", ".anim", ".controller", ".fbx", ".spriteatlas", ".meta":
+		return true
+	}
+	return false
 }
