@@ -42,10 +42,16 @@ func TestPlayerRunOutputStaysOutsideTheBuild(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(build, "nested"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := validatePlayerOutput(filepath.Join(build, "nested", "capture"), build); err == nil {
-		t.Fatal("allowed capture inside the build")
+	// player-run passes the resolved Player directory, even when the caller's
+	// output path uses a short Windows path or a symlinked temporary directory.
+	resolvedBuild, err := filepath.EvalSymlinks(build)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := validatePlayerOutput(filepath.Join(root, "capture"), build); err != nil {
+	if err := validatePlayerOutput(filepath.Join(build, "nested", "capture"), resolvedBuild); err == nil || !strings.Contains(err.Error(), "outside the Player build") {
+		t.Fatalf("expected rejection for capture inside the build, got %v", err)
+	}
+	if err := validatePlayerOutput(filepath.Join(root, "capture"), resolvedBuild); err != nil {
 		t.Fatal(err)
 	}
 }
