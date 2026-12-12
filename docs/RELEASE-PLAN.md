@@ -31,7 +31,7 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.5.2 | 按节点交互 `runtime_interact` | 在 Play Mode 和 IL2CPP 开发包验证 Overlay、Camera 和嵌套 Canvas 下 Button、Toggle、Slider、InputField 的实际回调与独立状态回读。遮挡、禁用、不可交互、同名歧义时不发送输入。输入后验证失败须保留实际状态。 |
 | v0.5.3 | 条件等待 `upipe wait runtime` | 在 Play Mode 与 Windows IL2CPP 开发 Player 验收节点出现、消失、激活、文本、Toggle、Slider、可交互状态和活动场景切换。核对超时 21、取消 22、断连 11、最后观测和单信封 JSON。 |
 | v0.5.4 | 操作序列 `upipe sequence` | 在 Play Mode 与 IL2CPP 开发包复跑查询、点击、输入、等待和断言。检查失败步骤编号、已完成结果、超时、取消及断连。用实际回调次数确认已发送输入没有自动重发，丢失回包时标明结果未知。 |
-| v0.5.5 | 运行报告 | 归档每步结果、截图和日志，在另一目录离线复核失败现场。 |
+| v0.5.5 | 运行报告 `sequence --report-dir` | 在 Editor Play Mode 和 Windows IL2CPP 开发包归档每步结果、截图和本轮日志。复制目录后离线复核失败步骤、实际 UI 变化及图片来源，验收超时、取消、断连和缺图时保留原始操作结果。 |
 
 并行候选为 CPU 样本子调用与耗时占比、独立 Profiler 目标连接，以及 Method Reload 在 IL2CPP 下的保留配置。多人编排、Unity 6 原生 Build Profile、云端 Project Service 和 Hub 许可证管理不列入 v1.0 必须项。
 

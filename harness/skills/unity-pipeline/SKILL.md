@@ -152,6 +152,12 @@ With CLI v0.5.4 and Pipeline `0.6.0-2022.43`, check `upipe schema sequence --jso
 
 Use exact unique targets. Query aliases bind only within the run. Interactions also accept `toggle` and `slide` with numeric `normalizedValue`. Use native JSON booleans and numbers for expected states. Assert samples once. Wait polls within the sequence deadline. Never include credentials. On failure read `error.data.failedStep` (1-based), `completed`, and `steps`. An unknown outcome may have changed the app. Do not replay a failed sequence automatically. Inspect live state before deciding what remains.
 
+### Archive a sequence
+
+With CLI v0.5.5 and Pipeline `0.6.0-2022.44`, add `--report-dir <new-directory>` to a sequence. Check for `console` and either Editor `capture_game_view` or Player `runtime_screenshot`. Allow time for per-step capture. Copy the entire output folder to review `index.html` offline or parse `report.json`. Treat screenshots, inputs and logs as sensitive.
+
+Branch on the original exit code. Inspect `data.report` or `error.data.report` for `status: partial` and warnings. Missing evidence never authorizes a retry. Player images with `source: rerender` reconstruct an empty buffer using one Built-in camera and temporary Overlay bindings. This can invoke rendering callbacks. Only `source: screen` records the displayed frame.
+
 ### Wait for a runtime condition
 
 Use CLI v0.5.3 and Pipeline `0.6.0-2022.43`. Discover `upipe schema wait runtime --json` and the target's `runtime_query`. In Play Mode use `upipe wait runtime --project-path <project> --condition text --path Canvas/Result --expected Done --timeout 10s --json`. For a development Player substitute `--player-path <player-directory>`. Node filters include exact `--path`, `--name`, `--instance-id` and optional `--scene`.

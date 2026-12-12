@@ -2,6 +2,12 @@
 
 Commands served by the Player / dev-build server. Many require a Development build with the runtime Pipeline enabled — see [Runtime setup](../runtime-setup.md). Commands marked `RuntimeOnly` are only registered in a player build.
 
+### `runtime_screenshot`
+
+Pipeline 0.6.0-2022.44 and later. Read the next composited frame in a development Player, including Screen Space Overlay UI. Requires a rendering device and an active runtime driver. Returns `frame`, `width`, `height`, `source` and `base64` (PNG). Fails if no frame renders within two seconds or the screen exceeds 16 megapixels. In Editor Play Mode use `capture_game_view` with `source=screen` and set both dimensions to zero for the Game view aspect ratio.
+
+Default source is `screen`. If a hidden Player returns an empty buffer, optional `allow_rerender=true` permits a single full-screen Built-in camera render with temporary Overlay Canvas binding. This can run rendering callbacks. Camera and Canvas bindings are restored before the response. Treat `source=rerender` as a reconstruction. Sequence reports enable this option and label the image source.
+
 ### `runtime_status`
 Get comprehensive runtime application status.
 

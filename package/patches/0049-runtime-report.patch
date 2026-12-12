@@ -1,0 +1,186 @@
+diff --git a/com.unity.pipeline/Documentation~/commands/runtime.md b/com.unity.pipeline/Documentation~/commands/runtime.md
+index ec34ef1..9785448 100644
+--- a/com.unity.pipeline/Documentation~/commands/runtime.md
++++ b/com.unity.pipeline/Documentation~/commands/runtime.md
+@@ -2,6 +2,12 @@
+
+ Commands served by the Player / dev-build server. Many require a Development build with the runtime Pipeline enabled — see [Runtime setup](../runtime-setup.md). Commands marked `RuntimeOnly` are only registered in a player build.
+
++### `runtime_screenshot`
++
++Pipeline 0.6.0-2022.44 and later. Read the next composited frame in a development Player, including Screen Space Overlay UI. Requires a rendering device and an active runtime driver. Returns `frame`, `width`, `height`, `source` and `base64` (PNG). Fails if no frame renders within two seconds or the screen exceeds 16 megapixels. In Editor Play Mode use `capture_game_view` with `source=screen` and set both dimensions to zero for the Game view aspect ratio.
++
++Default source is `screen`. If a hidden Player returns an empty buffer, optional `allow_rerender=true` permits a single full-screen Built-in camera render with temporary Overlay Canvas binding. This can run rendering callbacks. Camera and Canvas bindings are restored before the response. Treat `source=rerender` as a reconstruction. Sequence reports enable this option and label the image source.
++
+ ### `runtime_status`
+ Get comprehensive runtime application status.
+
+diff --git a/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs b/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
+index 82a608d..692265e 100644
+--- a/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
+@@ -143,6 +143,13 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+             if (requireFreshFrame && warning != null)
+                 throw new InvalidOperationException(warning + " Make the Game view visible and let it render before retrying.");
+
++            // A sequence report should preserve the observed Game view aspect ratio.
++            if (width == 0 && height == 0)
++            {
++                width = target.width;
++                height = target.height;
++                (width, height) = ClampToLongEdge(width, height, MaxDimension);
++            }
+             var result = Capture((w, h) => EncodeScreenToPng(target, w, h), "screen",
+                 width, height, savePath, includeInlineImage, maxResolution);
+             result.FrameStatus = frameStatus;
+diff --git a/com.unity.pipeline/Runtime/Commands/RuntimeStatusCommand.cs b/com.unity.pipeline/Runtime/Commands/RuntimeStatusCommand.cs
+index 7ccc553..bd76309 100644
+--- a/com.unity.pipeline/Runtime/Commands/RuntimeStatusCommand.cs
++++ b/com.unity.pipeline/Runtime/Commands/RuntimeStatusCommand.cs
+@@ -1,6 +1,7 @@
+ using System;
+ using System.Collections.Generic;
+ using System.IO;
++using System.Linq;
+ using System.Threading;
+ using Unity.Pipeline;
+ using Unity.Pipeline.Commands;
+@@ -11,6 +12,125 @@ using Unity.Profiling.Memory;
+
+ namespace Unity.Pipeline.Runtime.Commands
+ {
++    static class RuntimeScreenshotCommand
++    {
++        [CliCommand("runtime_screenshot", "Read the composited development Player screen as an inline PNG, including overlay UI.",
++            RuntimeOnly = true, MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "capture" })]
++        public static async System.Threading.Tasks.Task<PipelineCommandResult> Capture(
++            [CliArg("allow_rerender", "Allow one Built-in camera render with temporary overlay binding if the screen is empty.")] bool allowRerender = false)
++        {
++            var driver = RuntimePipelineBootstrap.Instance;
++            if (Application.isEditor || !Debug.isDebugBuild || !driver || !driver.isActiveAndEnabled ||
++                SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
++                return PipelineCommandResult.Fail("A development Player with a rendering device and runtime driver is required.");
++
++            var pending = new System.Threading.Tasks.TaskCompletionSource<PipelineCommandResult>();
++            var routine = driver.StartCoroutine(ReadFrame(pending, allowRerender));
++            if (await System.Threading.Tasks.Task.WhenAny(pending.Task, System.Threading.Tasks.Task.Delay(2000)) != pending.Task)
++            {
++                if (driver && routine != null)
++                    driver.StopCoroutine(routine);
++                return PipelineCommandResult.Fail("No rendered Player frame within two seconds.");
++            }
++            return await pending.Task;
++        }
++
++        static System.Collections.IEnumerator ReadFrame(System.Threading.Tasks.TaskCompletionSource<PipelineCommandResult> pending, bool allowRerender)
++        {
++            yield return new WaitForEndOfFrame();
++            Texture2D image = null;
++            PipelineCommandResult result;
++            try
++            {
++                int width = Screen.width, height = Screen.height;
++                if (width <= 0 || height <= 0 || (long)width * height > 16777216)
++                    throw new InvalidOperationException("Unsupported screen size.");
++                image = ScreenCapture.CaptureScreenshotAsTexture();
++                var source = "screen";
++                if (!image || IsEmpty(image))
++                {
++                    if (!allowRerender)
++                        throw new InvalidOperationException("Player screen is empty.");
++                    if (image) UnityEngine.Object.Destroy(image);
++                    image = new Texture2D(width, height, TextureFormat.RGB24, false);
++                    RenderOffscreen(image);
++                    source = "rerender";
++                }
++                if (image.width != width || image.height != height)
++                    throw new InvalidOperationException("No composited Player frame at the requested size.");
++                result = PipelineCommandResult.Succeed(new
++                {
++                    frame = Time.frameCount, width, height, source, base64 = Convert.ToBase64String(image.EncodeToPNG())
++                });
++            }
++            catch (Exception ex)
++            {
++                result = PipelineCommandResult.Fail(ex.Message);
++            }
++            finally
++            {
++                if (image) UnityEngine.Object.Destroy(image);
++            }
++            pending.TrySetResult(result);
++        }
++
++        static bool IsEmpty(Texture2D image)
++        {
++            var pixels = image.GetRawTextureData<byte>();
++            for (int i = 0; i < pixels.Length; i++)
++                if (pixels[i] != 0) return false;
++            return true;
++        }
++
++        // Hidden Windows Players can return a completely transparent backbuffer.
++        // Only reconstruct the simple case. Never present a partial stack as the screen.
++        static void RenderOffscreen(Texture2D image)
++        {
++            var cameras = Camera.allCameras.Where(c => c.targetDisplay == 0 && !c.targetTexture).ToArray();
++            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline || cameras.Length != 1 ||
++                cameras[0].rect != new Rect(0, 0, 1, 1))
++                throw new InvalidOperationException("An empty screen can only be re-rendered with one full-screen Built-in camera.");
++            var camera = cameras[0];
++            var overlays = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
++                .Where(c => c.isActiveAndEnabled && c.isRootCanvas && c.targetDisplay == 0 &&
++                    c.renderMode == RenderMode.ScreenSpaceOverlay)
++                .Select(c => (canvas: c, c.worldCamera, c.planeDistance)).ToArray();
++            if (overlays.Any(o => o.canvas.GetComponentsInChildren<CanvasRenderer>().Any(
++                r => (camera.cullingMask & (1 << r.gameObject.layer)) == 0)))
++                throw new InvalidOperationException("Camera mask excludes overlay UI.");
++            var previous = RenderTexture.active;
++            var target = RenderTexture.GetTemporary(image.width, image.height, 24, RenderTextureFormat.ARGB32);
++            try
++            {
++                camera.targetTexture = target;
++                foreach (var item in overlays)
++                {
++                    item.canvas.renderMode = RenderMode.ScreenSpaceCamera;
++                    item.canvas.worldCamera = camera;
++                    item.canvas.planeDistance = camera.nearClipPlane + 0.01f;
++                }
++                Canvas.ForceUpdateCanvases();
++                camera.Render();
++                RenderTexture.active = target;
++                image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0, false);
++            }
++            finally
++            {
++                if (camera) camera.targetTexture = null;
++                RenderTexture.active = previous;
++                RenderTexture.ReleaseTemporary(target);
++                foreach (var item in overlays)
++                {
++                    if (!item.canvas) continue;
++                    item.canvas.renderMode = RenderMode.ScreenSpaceOverlay;
++                    item.canvas.worldCamera = item.worldCamera;
++                    item.canvas.planeDistance = item.planeDistance;
++                }
++                Canvas.ForceUpdateCanvases();
++            }
++        }
++    }
++
+     static class PlayerMemorySnapshotCommands
+     {
+         static object s_Result = new { status = "idle" };
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 9915bd1..51fa08b 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.43",
++  "version": "0.6.0-2022.44",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

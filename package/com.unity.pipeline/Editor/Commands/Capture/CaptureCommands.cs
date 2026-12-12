@@ -143,6 +143,13 @@ namespace Unity.Pipeline.Editor.Commands.Capture
             if (requireFreshFrame && warning != null)
                 throw new InvalidOperationException(warning + " Make the Game view visible and let it render before retrying.");
 
+            // A sequence report should preserve the observed Game view aspect ratio.
+            if (width == 0 && height == 0)
+            {
+                width = target.width;
+                height = target.height;
+                (width, height) = ClampToLongEdge(width, height, MaxDimension);
+            }
             var result = Capture((w, h) => EncodeScreenToPng(target, w, h), "screen",
                 width, height, savePath, includeInlineImage, maxResolution);
             result.FrameStatus = frameStatus;

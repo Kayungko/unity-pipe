@@ -53,6 +53,20 @@ upipe sequence --player-path $playerDir --file .\steps.json --timeout 30s --json
 
 结果保留每一步的 `index`、`op`、`status` 和 `result`。首个失败立即停止，检查 `error.data.failedStep`（从 1 开始）、`completed` 和 `steps`。断连 11、断言失败 20、超时 21、取消 22。已执行的操作不会回滚或自动重发。`outcome: "unknown"` 表示请求可能已执行，应先回读状态。手动重跑文件会从第一步重新执行。输入及查询结果可能出现在 JSON 中，请勿放入凭据。
 
+### 离线查看操作序列
+
+CLI v0.5.5 搭配 Pipeline `0.6.0-2022.44`。用 `--report-dir` 指定尚不存在的目录，父目录必须存在。建议放在工程与构建目录外。
+
+```powershell
+upipe sequence --player-path $playerDir --file .\steps.json --report-dir .\run-01 --timeout 60s --json
+```
+
+也可以改用 `--project-path $project`。复制整个目录后用浏览器打开 `index.html`。页面按步骤展示结果、PNG 和自上次读取以来的 Console 日志（每步最近 200 条，可能含其他脚本的输出），失败时直接跳到失败步骤。程序可读取同目录的 `report.json`。报告可能含屏幕内容、输入文本及日志，分享前请检查。
+
+检查 `data.report` 或 `error.data.report`。其中 `status` 为 `complete` 或 `partial`，表示归档完整性。操作结果仍以原退出码和步骤状态为准。采集计入整体超时，可能影响步骤间隔。取消、断连或操作结果未知时保留前面的证据，标注缺失项，不重发操作。已有报告目录在执行前拒绝（退出码 2）。
+
+截图取自步骤结束后的渲染帧。Editor 需要可重绘的 Game View，Player 需要图形设备。隐藏 Player 的屏幕缓冲为空时，仅对单个全屏 Built-in 相机尝试重绘，临时绑定 Overlay Canvas，结束后恢复，可能触发额外渲染回调。报告用 `source=rerender` 标明重绘图，`report.rerendered` 记录数量。需要原始画面时仅使用 `source=screen`。
+
 ## 等待运行时条件
 
 在已进入 Play Mode 的 Editor 或开发 Player 上使用 `upipe wait runtime`，显式指定 `--project-path` 或 `--player-path`。推荐配套 Pipeline `0.6.0-2022.43`。命令按约 150 ms 的间隔只读查询同一实例，匹配后返回 `data.last`，含帧号和观测值。

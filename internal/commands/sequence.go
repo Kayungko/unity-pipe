@@ -22,6 +22,7 @@ func SequenceCommand() SubCommand {
 	return SubCommand{Name: "sequence", Synopsis: "run a JSON sequence once on --project-path or --player-path, stopping at the first failure", Run: func(rt *Runtime, args []string) (any, error) {
 		fs := newFlagSet("upipe sequence")
 		file := fs.String("file", "", "version 1 JSON file with query, click, type, toggle, slide, wait and assert steps")
+		directory := fs.String("report-dir", "", "new directory for offline HTML, step results, screenshots and console logs")
 		attachShared(fs, rt.Opts)
 		rest, err := parseArgs(fs, args)
 		if err != nil {
@@ -46,7 +47,14 @@ func SequenceCommand() SubCommand {
 		defer stop()
 		ctx, cancel := context.WithTimeout(parent, budget)
 		defer cancel()
-		return runSequence(ctx, rt.Client, plan)
+		if *directory == "" {
+			return runSequence(ctx, rt.Client, plan)
+		}
+		archive, err := newSequenceArchive(*directory, rt.Opts.PlayerPath != "")
+		if err != nil {
+			return nil, usageErr("sequence: --report-dir: " + err.Error())
+		}
+		return executeSequence(ctx, rt.Client, plan, archive)
 	}}
 }
 
@@ -69,10 +77,11 @@ type sequenceStep struct {
 }
 
 type sequenceResult struct {
-	Status     string       `json:"status"`
-	Completed  int          `json:"completed"`
-	FailedStep int          `json:"failedStep,omitempty"`
-	Steps      []stepReport `json:"steps"`
+	Status     string          `json:"status"`
+	Completed  int             `json:"completed"`
+	FailedStep int             `json:"failedStep,omitempty"`
+	Steps      []stepReport    `json:"steps"`
+	Report     *sequenceReport `json:"report,omitempty"`
 }
 type stepReport struct {
 	Index   int    `json:"index"`
@@ -195,8 +204,16 @@ func (s *sequenceStep) prepare(raw json.RawMessage, aliases map[string]bool) err
 }
 
 func runSequence(ctx context.Context, client *protocol.PipelineClient, plan []sequenceStep) (sequenceResult, error) {
+	return executeSequence(ctx, client, plan, nil)
+}
+
+func executeSequence(ctx context.Context, client *protocol.PipelineClient, plan []sequenceStep, archive *sequenceArchive) (sequenceResult, error) {
 	out := sequenceResult{Status: "completed", Steps: make([]stepReport, 0, len(plan))}
 	session := runtimeSession{source: client}
+	if archive != nil {
+		out.Report = &archive.summary
+		archive.begin(ctx, &session)
+	}
 	ids := map[string]int{}
 	for i, step := range plan {
 		report := stepReport{Index: i + 1, Op: step.Op, Status: "completed"}
@@ -205,6 +222,7 @@ func runSequence(ctx context.Context, client *protocol.PipelineClient, plan []se
 		if step.budget > 0 {
 			stepCtx, cancel = context.WithTimeout(ctx, step.budget)
 		}
+		started := time.Now()
 		err := step.run(stepCtx, &session, ids, &report)
 		if cancel != nil {
 			cancel()
@@ -227,11 +245,21 @@ func runSequence(ctx context.Context, client *protocol.PipelineClient, plan []se
 			failure.Message = fmt.Sprintf("sequence step %d (%s): %s", report.Index, step.Op, failure.Message)
 			// Re-running the entire file could duplicate earlier writes.
 			failure.Retryable = false
+			if archive != nil {
+				archive.collect(ctx, &session, report, step, time.Since(started))
+				archive.finish(out, failure.Message, failure.Code)
+			}
 			failure.Data = out
 			return out, &failure
 		}
 		out.Steps = append(out.Steps, report)
 		out.Completed++
+		if archive != nil {
+			archive.collect(ctx, &session, report, step, time.Since(started))
+		}
+	}
+	if archive != nil {
+		archive.finish(out, "", 0)
 	}
 	return out, nil
 }

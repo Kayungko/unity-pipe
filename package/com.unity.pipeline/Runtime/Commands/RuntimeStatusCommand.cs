@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Unity.Pipeline;
 using Unity.Pipeline.Commands;
@@ -11,6 +12,125 @@ using Unity.Profiling.Memory;
 
 namespace Unity.Pipeline.Runtime.Commands
 {
+    static class RuntimeScreenshotCommand
+    {
+        [CliCommand("runtime_screenshot", "Read the composited development Player screen as an inline PNG, including overlay UI.",
+            RuntimeOnly = true, MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "capture" })]
+        public static async System.Threading.Tasks.Task<PipelineCommandResult> Capture(
+            [CliArg("allow_rerender", "Allow one Built-in camera render with temporary overlay binding if the screen is empty.")] bool allowRerender = false)
+        {
+            var driver = RuntimePipelineBootstrap.Instance;
+            if (Application.isEditor || !Debug.isDebugBuild || !driver || !driver.isActiveAndEnabled ||
+                SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+                return PipelineCommandResult.Fail("A development Player with a rendering device and runtime driver is required.");
+
+            var pending = new System.Threading.Tasks.TaskCompletionSource<PipelineCommandResult>();
+            var routine = driver.StartCoroutine(ReadFrame(pending, allowRerender));
+            if (await System.Threading.Tasks.Task.WhenAny(pending.Task, System.Threading.Tasks.Task.Delay(2000)) != pending.Task)
+            {
+                if (driver && routine != null)
+                    driver.StopCoroutine(routine);
+                return PipelineCommandResult.Fail("No rendered Player frame within two seconds.");
+            }
+            return await pending.Task;
+        }
+
+        static System.Collections.IEnumerator ReadFrame(System.Threading.Tasks.TaskCompletionSource<PipelineCommandResult> pending, bool allowRerender)
+        {
+            yield return new WaitForEndOfFrame();
+            Texture2D image = null;
+            PipelineCommandResult result;
+            try
+            {
+                int width = Screen.width, height = Screen.height;
+                if (width <= 0 || height <= 0 || (long)width * height > 16777216)
+                    throw new InvalidOperationException("Unsupported screen size.");
+                image = ScreenCapture.CaptureScreenshotAsTexture();
+                var source = "screen";
+                if (!image || IsEmpty(image))
+                {
+                    if (!allowRerender)
+                        throw new InvalidOperationException("Player screen is empty.");
+                    if (image) UnityEngine.Object.Destroy(image);
+                    image = new Texture2D(width, height, TextureFormat.RGB24, false);
+                    RenderOffscreen(image);
+                    source = "rerender";
+                }
+                if (image.width != width || image.height != height)
+                    throw new InvalidOperationException("No composited Player frame at the requested size.");
+                result = PipelineCommandResult.Succeed(new
+                {
+                    frame = Time.frameCount, width, height, source, base64 = Convert.ToBase64String(image.EncodeToPNG())
+                });
+            }
+            catch (Exception ex)
+            {
+                result = PipelineCommandResult.Fail(ex.Message);
+            }
+            finally
+            {
+                if (image) UnityEngine.Object.Destroy(image);
+            }
+            pending.TrySetResult(result);
+        }
+
+        static bool IsEmpty(Texture2D image)
+        {
+            var pixels = image.GetRawTextureData<byte>();
+            for (int i = 0; i < pixels.Length; i++)
+                if (pixels[i] != 0) return false;
+            return true;
+        }
+
+        // Hidden Windows Players can return a completely transparent backbuffer.
+        // Only reconstruct the simple case. Never present a partial stack as the screen.
+        static void RenderOffscreen(Texture2D image)
+        {
+            var cameras = Camera.allCameras.Where(c => c.targetDisplay == 0 && !c.targetTexture).ToArray();
+            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline || cameras.Length != 1 ||
+                cameras[0].rect != new Rect(0, 0, 1, 1))
+                throw new InvalidOperationException("An empty screen can only be re-rendered with one full-screen Built-in camera.");
+            var camera = cameras[0];
+            var overlays = UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)
+                .Where(c => c.isActiveAndEnabled && c.isRootCanvas && c.targetDisplay == 0 &&
+                    c.renderMode == RenderMode.ScreenSpaceOverlay)
+                .Select(c => (canvas: c, c.worldCamera, c.planeDistance)).ToArray();
+            if (overlays.Any(o => o.canvas.GetComponentsInChildren<CanvasRenderer>().Any(
+                r => (camera.cullingMask & (1 << r.gameObject.layer)) == 0)))
+                throw new InvalidOperationException("Camera mask excludes overlay UI.");
+            var previous = RenderTexture.active;
+            var target = RenderTexture.GetTemporary(image.width, image.height, 24, RenderTextureFormat.ARGB32);
+            try
+            {
+                camera.targetTexture = target;
+                foreach (var item in overlays)
+                {
+                    item.canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                    item.canvas.worldCamera = camera;
+                    item.canvas.planeDistance = camera.nearClipPlane + 0.01f;
+                }
+                Canvas.ForceUpdateCanvases();
+                camera.Render();
+                RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0, false);
+            }
+            finally
+            {
+                if (camera) camera.targetTexture = null;
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(target);
+                foreach (var item in overlays)
+                {
+                    if (!item.canvas) continue;
+                    item.canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                    item.canvas.worldCamera = item.worldCamera;
+                    item.canvas.planeDistance = item.planeDistance;
+                }
+                Canvas.ForceUpdateCanvases();
+            }
+        }
+    }
+
     static class PlayerMemorySnapshotCommands
     {
         static object s_Result = new { status = "idle" };
