@@ -89,8 +89,14 @@ func PreviewBatchCommand() SubCommand {
 			if err != nil {
 				return nil, err
 			}
-			if len(rest) != 0 || *config == "" || *output == "" || rt.Opts.Timeout < 0 ||
-				rt.Opts.ProjectPath != "" || rt.Opts.PlayerPath != "" {
+			switch {
+			case rt.Opts.ProjectPath != "" || rt.Opts.PlayerPath != "":
+				return nil, usageErr("preview-batch selects the Player via playerExe in the --config manifest. Omit --project-path and --player-path.")
+			case len(rest) != 0:
+				return nil, usageErr("preview-batch does not accept positional arguments")
+			case rt.Opts.Timeout < 0:
+				return nil, usageErr("preview-batch requires a non-negative --timeout")
+			case *config == "" || *output == "":
 				return nil, usageErr("preview-batch requires --config and --output-dir")
 			}
 			if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {

@@ -10,8 +10,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Kayungko/unity-pipe/internal/options"
 	"github.com/Kayungko/unity-pipe/internal/protocol"
 )
+
+func TestPreviewBatchUsageIdentifiesInvalidArgument(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--output-dir", "out"}, "--config"},
+		{[]string{"--config", "cases.json"}, "--output-dir"},
+		{[]string{"--config", "cases.json", "--output-dir", "out", "--project-path", "A"}, "playerExe"},
+		{[]string{"--config", "cases.json", "--output-dir", "out", "--player-path", "B"}, "playerExe"},
+		{[]string{"--config", "cases.json", "--output-dir", "out", "--timeout=-1s"}, "--timeout"},
+		{[]string{"--config", "cases.json", "--output-dir", "out", "extra"}, "positional"},
+	} {
+		_, err := PreviewBatchCommand().Run(&Runtime{Opts: &options.Options{}}, tc.args)
+		if err == nil || protocol.AsUpipeError(err).Code != protocol.ExitUsage || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: expected usage error mentioning %q, got %v", tc.args, tc.want, err)
+		}
+	}
+}
 
 func TestPreviewResolutionExpansion(t *testing.T) {
 	dir := t.TempDir()
