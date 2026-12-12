@@ -61,7 +61,7 @@ func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 
 func TestSchemaFiltersCanonicalNamesAndInvocations(t *testing.T) {
 	for _, tc := range []struct{ key, name string }{
-		{"watch test", "watch"}, {"plugin install", "plugin"}, {"pkg", "pkg-status"},
+		{"workflow run", "workflow"}, {"watch preview", "watch preview"}, {"watch workflow", "watch workflow"}, {"catalog", "catalog"}, {"watch test", "watch"}, {"plugin install", "plugin"}, {"pkg", "pkg-status"},
 		{"plugin uninstall", "plugin-uninstall"}, {"plugin show", "plugin show"},
 		{"run -- preview-pack", "run -- preview-pack"},
 		{"wait ready", "wait ready"}, {"wait test", "wait test"},

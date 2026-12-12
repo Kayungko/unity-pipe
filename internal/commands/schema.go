@@ -175,7 +175,7 @@ func requiredCLIFlag(command, flag string) bool {
 		return flag == "file"
 	case "asset-package-export":
 		return flag == "asset" || flag == "output"
-	case "open", "wait", "wait ready":
+	case "catalog", "open", "wait", "wait ready":
 		return flag == "project-path"
 	case "run", "compile":
 		return flag == "project-path" || flag == "unity"

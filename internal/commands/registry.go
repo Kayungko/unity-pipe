@@ -29,7 +29,7 @@ type SubCommand struct {
 func All() []SubCommand {
 	return []SubCommand{
 		VersionCommand(),
-		SchemaCommand(),
+		SchemaCommand(), CatalogCommand(),
 		InstancesCommand(),
 		StatusCommand(),
 		LogsCommand(),
@@ -105,7 +105,7 @@ func attachHelpCapture(fs *flag.FlagSet, o *options.Options) {
 // RequiresProjectPath reports whether dispatch requires an explicit project root.
 func (sc SubCommand) RequiresProjectPath() bool {
 	switch sc.Name {
-	case "open", "run", "watch", "watch preview", "workflow", "watch workflow", "build-run", "compile", "wait", "wait ready", "wait test", "wait compile", "wait build", "wait operation":
+	case "catalog", "open", "run", "watch", "watch preview", "workflow", "watch workflow", "build-run", "compile", "wait", "wait ready", "wait test", "wait compile", "wait build", "wait operation":
 		return true
 	}
 	return false
