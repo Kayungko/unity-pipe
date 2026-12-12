@@ -38,6 +38,20 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.8.7 | URP 14 视觉回归 | 单相机、堆栈、UGUI 全图与节点、动画和重复采样。 |
 | v0.9 | 统一候选联测 | 按下方八组清单分列通过、失败和待验收范围，保留候选哈希及证据。 |
 
+### v0.9 · 开发分支 CI 和独立 AI 复测（2026-12-12）
+
+[草稿 PR #22](https://github.com/Kayungko/unity-pipe/pull/22) 的 `6ebf4ed` 已通过 [Windows、Ubuntu 和 macOS 原生 CI](https://github.com/Kayungko/unity-pipe/actions/runs/48988796506)。这三项执行 Go 格式、构建、vet 与测试。Unity 部分在本机 Windows x64 隔离工程中使用 2022.3.23f1 验收。以下两版 CLI 共用 UPM `0.6.0-2022.56`。
+
+| 范围 | 验收结果 |
+| --- | --- |
+| dev.8 · `6ebf4ed` | 复查 `preview-batch` 不兼容参数，退出 2 并提示清单中的 `playerExe`。独立 AI 仅凭新装 Skill 和实时命令查到随机节点和 Sprite，使用负 19 位 fileID 字符串精确读回。非法 ID 返回 20，恢复读取返回 0。首次写入遗漏根节点名，返回 20 后确认原值未变，再用完整路径保存成功。重启 Editor 后回读 alpha 从 0.25 变为 0.6875，嵌套引用一致。EditMode 与 PlayMode 各通过 1 项。会话自动注入过历史摘要，样例答案事先未知。 |
+| dev.8 · 本机执行 Windows Runner 脚本 | 测试注入失败返回 20，留存 3 项中 1 项失败的 NUnit，构建及 Player 均跳过。构建预处理注入失败返回 20，保留全部通过的 NUnit 及失败 BuildReport，跳过 Player。移除故障后 3 项通过、IL2CPP 开发包构建成功，场景就绪后第 2 帧截图为 640×480，Player 退出 0。构建有 1 条无图形模式下环境探针警告。三轮报告逐文件核对后留档。 |
+| dev.9 · `c6c2b14` | 本地更新两份 Pipeline Skill，补充根节点与子节点的保存目标格式。另一独立会话在新样例上按新装 Skill 只提交 1 次写请求，首次返回 0，alpha 从 0.5625 变为 0.8125。卸载后重载核对无缺失脚本、嵌套引用未变。复装 UPM 514 个文件未变、0 写入，双模式测试共 3 项通过。Skill 校验、Go 全量测试和 vet 通过。此提交尚未经过远端 CI。 |
+
+证据目录 `20261212-230058-upipe-rc-proof` 中的 `acceptance.json` 汇总原始回执和哈希。`final/` 对应 dev.8，`next/` 对应 dev.9。隔离工程已回收，Hub、Editor 最近项目、upipe 登记、测试进程和专属监听均无残留。
+
+**进入 RC 前**，用无历史摘要的独立会话跑完整读写、失败恢复及双模式测试，补干净 Windows、独立 P4、异机报告、真实 Unity Runner 留档。当前仓库可见自托管 Runner 为 0。最终提交还需原生 CI 和候选回装。Mono 开发包模板缺失的限制仍在，GPU 继续暂缓。
+
 ### v0.9 · dev.7 跨阶段联测（2026-12-12）
 
 本轮使用 Windows CLI `v0.9.0-dev.7`（`a78fefd`）和 UPM `0.6.0-2022.56`。两个隔离工程均为 Unity 2022.3.23f1，联测前后按原清单核对两份 SHA256。当前仍为本地候选。
