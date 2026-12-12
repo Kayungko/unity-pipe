@@ -127,12 +127,22 @@ func TestExplicitPlayerDescriptor(t *testing.T) {
 func runCLI(t *testing.T, args ...string) (int, map[string]any) {
 	t.Helper()
 	old := os.Stdout
-	r, w, _ := os.Pipe()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	// The full schema exceeds the pipe buffer on Windows.
+	output := make(chan []byte, 1)
+	go func() {
+		out, _ := io.ReadAll(r)
+		output <- out
+	}()
 	os.Stdout = w
 	code := cli.Main(args)
 	os.Stdout = old
 	_ = w.Close()
-	out, _ := io.ReadAll(r)
+	out := <-output
 	env := map[string]any{}
 	if len(out) > 0 {
 		if err := json.Unmarshal(out, &env); err != nil {
@@ -220,6 +230,28 @@ func TestUnknownCommandExitCode(t *testing.T) {
 	code, _ := runCLI(t, "definitely-not-a-command")
 	if code != 2 {
 		t.Fatalf("want exit 2 (usage), got %d", code)
+	}
+}
+
+func TestSchemaAdvertisedInvocations(t *testing.T) {
+	code, env := runCLI(t, "schema", "--json")
+	if code != 0 {
+		t.Fatal(env)
+	}
+	for _, entry := range env["data"].(map[string]any)["commands"].([]any) {
+		cmd := entry.(map[string]any)
+		args := []string{"schema"}
+		for _, part := range cmd["invocation"].([]any) {
+			args = append(args, part.(string))
+		}
+		code, result := runCLI(t, append(args, "--json")...)
+		if code != 0 {
+			t.Fatalf("%v: %v", args, result)
+		}
+		got := result["data"].(map[string]any)["commands"].([]any)
+		if len(got) == 0 || got[0].(map[string]any)["name"] != cmd["name"] {
+			t.Fatalf("%v did not resolve %s", args, cmd["name"])
+		}
 	}
 }
 

@@ -45,6 +45,11 @@ func SchemaCommand() SubCommand {
 		Run: func(rt *Runtime, args []string) (any, error) {
 			fs := newFlagSet("upipe schema")
 			attachShared(fs, rt.Opts)
+			// In an advertised batch invocation the separator is part of
+			// the command name. Keep trailing schema flags (notably --json).
+			if len(args) >= 3 && args[0] == "run" && args[1] == "--" {
+				args = append([]string{strings.Join(args[:3], " ")}, args[3:]...)
+			}
 			rest, err := parseArgs(fs, args)
 			if err != nil {
 				return nil, usageErr("schema: " + err.Error())
