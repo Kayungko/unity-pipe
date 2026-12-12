@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,60 @@ import (
 
 	"github.com/Kayungko/unity-pipe/internal/protocol"
 )
+
+func TestPreviewAnimationSampleValidation(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		valid bool
+	}{
+		{`{}`, true},
+		{`{"clip":"Walk","time":0}`, true},
+		{`{"clip":"Walk","time":0.125}`, true},
+		{`{"clip":"Walk"}`, false},
+		{`{"time":0}`, false},
+		{`{"clip":"Walk","time":null}`, false},
+		{`{"clip":"Walk","time":-0.1}`, false},
+		{`{"clip":"Walk","time":1e100}`, false},
+		{`{"clip":" ","time":0}`, false},
+		{`{"clip":"Walk","time":0,"node":"/Image"}`, false},
+	} {
+		item := previewBatchCase{BundleDir: "A", Width: 768, Height: 768}
+		if err := json.Unmarshal([]byte(tc.input), &item); err != nil {
+			t.Fatal(err)
+		}
+		if err := item.validate(); (err == nil) != tc.valid {
+			t.Errorf("%s: %v", tc.input, err)
+		}
+		if tc.valid {
+			job := previewSessionRequest{previewAnimation: item.previewAnimation}
+			var sent previewAnimation
+			if err := json.Unmarshal(mustMarshal(job), &sent); err != nil || sent.Clip != item.Clip ||
+				(sent.Time == nil) != (item.Time == nil) || sent.Time != nil && *sent.Time != *item.Time {
+				t.Errorf("animation request lost precision or presence: %s", tc.input)
+			}
+		}
+	}
+	for _, seconds := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if (previewAnimation{Clip: "Walk", Time: &seconds}).validate("") == nil {
+			t.Errorf("accepted %v", seconds)
+		}
+	}
+}
+
+func TestPreviewSamplingRequiresAdvertisedSupport(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "Legacy.exe")
+	metadata := []byte(`{"schema":1,"target":"StandaloneWindows64","unityVersion":"2022.3.23f1","projectGuid":"example","previewSession":true}`)
+	if err := os.WriteFile(exe+".scene-preview.json", metadata, 0600); err != nil {
+		t.Fatal(err)
+	}
+	zero := 0.0
+	request := previewReplacement{previewAnimation: previewAnimation{Clip: "Walk", Time: &zero}}
+	got, err := renderPreviewInContext(context.Background(), exe, dir, filepath.Join(dir, "shot.png"), "", 768, 768, time.Second, request, nil)
+	if err == nil || !strings.Contains(err.Error(), "animation sampling") || got.PlayerPID != 0 || got.Stage != "validate" {
+		t.Fatalf("must reject unsupported Player before launch: %+v %v", got, err)
+	}
+}
 
 func TestPreviewSessionRequiresAdvertisedSupport(t *testing.T) {
 	dir := t.TempDir()

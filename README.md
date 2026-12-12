@@ -400,6 +400,31 @@ upipe preview-batch --config visual-check.json --output-dir artifacts/visual-run
 
 默认单项失败后继续执行。每项记录其退出码，`--timeout` 按单项捕获计时。任一项失败或超出差异阈值时批次返回 `20`，取消返回 `22`，无失败返回 `0`。完整汇总写入 `report.json`，也可从 `--json` 的 `data` 或 `error.data` 读取。
 
+#### 按秒采样 Prefab 动画
+
+CLI v0.7.1 支持在专用预览 Player 上直接采样 AnimationClip。用 Pipeline `0.6.0-2022.49` 或更新版本重建 Player，按 Prefab 的原有打包流程带上 Animator Controller 或旧版 Animation 引用的动画。
+
+```powershell
+upipe preview --player-exe Builds/Preview.exe --bundle-dir bundles/Tile --clip Stretch --time 0.5 --output-path artifacts/middle.png --json
+```
+
+批次清单也能配合 `--reuse-player --html` 对照多个时点。下面的路径相对于清单文件。
+
+```json
+{
+  "playerExe": "Builds/Preview.exe",
+  "cases": [
+    {"id":"start","bundleDir":"bundles/Tile","clip":"Stretch","time":0},
+    {"id":"middle","bundleDir":"bundles/Tile","clip":"Stretch","time":0.5,"baseline":"baselines/middle.png"},
+    {"id":"end","bundleDir":"bundles/Tile","clip":"Stretch","time":1}
+  ]
+}
+```
+
+片段名区分大小写，使用资源名。请同时提供片段名和秒数，范围为 0 到片段时长，含两端。采样仅用于 Prefab，不能与场景节点替换组合。成功后可读 `sample.clip`、`sample.time` 和 `sample.clipLength`，批次中位于 `cases[].preview.sample`。缺失片段、多个目标匹配同名片段或时间越界会在 `sample` 阶段失败，资源清理成功后继续下一项。
+
+采样在临时副本上直接计算单个片段的姿势。不会重放状态机过渡、混合或游戏逻辑。网格仍按当前姿势自动取景，逐帧对比时请考虑镜头取景的变化。
+
 #### 在一个批次内复用预览 Player
 
 CLI v0.7.0 支持 `--reuse-player`。请用 Pipeline `0.6.0-2022.48` 或更新版本重新构建专用 Windows x64 Development Player。旧 Player 在启动前会收到重建提示。

@@ -26,6 +26,7 @@ type previewBatchConfig struct {
 }
 
 type previewBatchCase struct {
+	previewAnimation
 	ID               string `json:"id"`
 	BundleDir        string `json:"bundleDir"`
 	Baseline         string `json:"baseline,omitempty"`
@@ -172,6 +173,9 @@ func readPreviewBatch(path, output string) (previewBatchConfig, error) {
 }
 
 func (item previewBatchCase) validate() error {
+	if err := item.previewAnimation.validate(item.Node); err != nil {
+		return err
+	}
 	if item.BundleDir == "" || !validPreviewSize(item.Width, item.Height) {
 		return fmt.Errorf("set bundleDir and use dimensions from 64 to 4096")
 	}
@@ -276,6 +280,7 @@ func runPreviewBatchCase(ctx context.Context, executable, directory string, budg
 	}
 	image := filepath.Join(directory, "preview.png")
 	replacement := previewReplacement{Node: item.Node, MaterialSlot: item.MaterialSlot, Image: item.Component == "image", CropToNode: item.CropToNode}
+	replacement.previewAnimation = item.previewAnimation
 	if item.Node != "" {
 		replacement.BeforePath = filepath.Join(directory, "before.png")
 	}

@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"image/png"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -48,16 +50,40 @@ func previewPackCommand() SubCommand {
 }
 
 type previewMetadata struct {
-	Schema           int    `json:"schema"`
-	Target           string `json:"target"`
-	UnityVersion     string `json:"unityVersion"`
-	ProjectGUID      string `json:"projectGuid"`
-	ReplacementKind  string `json:"replacementKind"`
-	ImageReplacement bool   `json:"imageReplacement"`
-	PreviewSession   bool   `json:"previewSession"`
+	Schema            int    `json:"schema"`
+	Target            string `json:"target"`
+	UnityVersion      string `json:"unityVersion"`
+	ProjectGUID       string `json:"projectGuid"`
+	ReplacementKind   string `json:"replacementKind"`
+	ImageReplacement  bool   `json:"imageReplacement"`
+	PreviewSession    bool   `json:"previewSession"`
+	AnimationSampling bool   `json:"animationSampling"`
+}
+
+type previewAnimation struct {
+	Clip string   `json:"clip,omitempty"`
+	Time *float64 `json:"time,omitempty"`
+}
+
+func (a previewAnimation) validate(node string) error {
+	if a.Clip == "" && a.Time == nil {
+		return nil
+	}
+	if node != "" || strings.TrimSpace(a.Clip) == "" || a.Time == nil ||
+		math.IsNaN(*a.Time) || *a.Time < 0 || *a.Time > math.MaxFloat32 {
+		return errors.New("animation sampling requires both clip and a finite nonnegative time in seconds on a Prefab without a replacement node")
+	}
+	return nil
+}
+
+type previewSample struct {
+	Clip   string  `json:"clip"`
+	Time   float32 `json:"time"`
+	Length float32 `json:"clipLength"`
 }
 
 type previewReplacement struct {
+	previewAnimation
 	Node         string
 	BeforePath   string
 	MaterialSlot int
@@ -81,6 +107,7 @@ type previewResult struct {
 	ImagePath       string          `json:"imagePath,omitempty"`
 	BeforeImagePath string          `json:"beforeImagePath,omitempty"`
 	Crop            *previewCrop    `json:"crop,omitempty"`
+	Sample          *previewSample  `json:"sample,omitempty"`
 	Result          json.RawMessage `json:"result,omitempty"`
 }
 
@@ -93,6 +120,8 @@ func PreviewCommand() SubCommand {
 			executable := fs.String("player-exe", "", "dedicated preview Player executable")
 			bundle := fs.String("bundle-dir", "", "directory returned by run -- preview-pack")
 			image := fs.String("output-path", "", "new PNG path")
+			clip := fs.String("clip", "", "exact animation clip name on a Prefab (requires --time)")
+			seconds := fs.Float64("time", 0, "sample time in seconds from zero through the clip duration (requires --clip)")
 			node := fs.String("node", "", "absolute scene hierarchy path for replacement (e.g. /Stage/Target)")
 			before := fs.String("before-path", "", "new PNG path for the scene before replacement")
 			slot := fs.Int("material-slot", 0, "zero-based Renderer material slot")
@@ -124,6 +153,22 @@ func PreviewCommand() SubCommand {
 				return nil, usageErr("preview: --crop-to-node requires --component image")
 			}
 			replacement := previewReplacement{Node: *node, BeforePath: *before, MaterialSlot: *slot, Image: *component == "image", CropToNode: *cropToNode}
+			replacement.Clip = *clip
+			clipSet := false
+			fs.Visit(func(f *flag.Flag) {
+				if f.Name == "clip" {
+					clipSet = true
+				}
+				if f.Name == "time" {
+					replacement.Time = seconds
+				}
+			})
+			if clipSet && *clip == "" {
+				return nil, usageErr("preview: --clip cannot be empty")
+			}
+			if err := replacement.previewAnimation.validate(*node); err != nil {
+				return nil, usageErr("preview: " + err.Error())
+			}
 			return renderPreview(*executable, *bundle, *image, *log, *width, *height, rt.Opts.Timeout, replacement)
 		},
 	}
@@ -187,6 +232,9 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 		session.broken = true
 		return failed("preview Player does not support --reuse-player; rebuild it with Pipeline 0.6.0-2022.48 or later")
 	}
+	if replacement.Time != nil && !host.AnimationSampling {
+		return failed("preview Player does not support animation sampling; rebuild it with Pipeline 0.6.0-2022.49 or later")
+	}
 	pack, err := readPreviewMetadata(filepath.Join(bundle, "preview-package.json"))
 	if err != nil {
 		return failed("could not read preview package metadata: " + err.Error())
@@ -237,11 +285,13 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 	var staging string
 	var code int
 	out.Stage = "startup"
+	job := previewSessionRequest{
+		Directory: bundle, Width: width, Height: height, Node: replacement.Node,
+		Slot: replacement.MaterialSlot, Image: replacement.Image, Crop: replacement.CropToNode,
+		previewAnimation: replacement.previewAnimation,
+	}
 	if session != nil {
-		staging, err = session.capture(ctx, executable, previewSessionRequest{
-			Directory: bundle, Width: width, Height: height, Node: replacement.Node,
-			Slot: replacement.MaterialSlot, Image: replacement.Image, Crop: replacement.CropToNode,
-		}, &out)
+		staging, err = session.capture(ctx, executable, job, &out)
 		if err != nil && ctx.Err() == nil {
 			return failed("preview session: " + err.Error())
 		}
@@ -256,6 +306,11 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 			return failed("could not create staging directory: " + err.Error())
 		}
 		defer os.RemoveAll(staging)
+		if replacement.Time != nil {
+			if err := os.WriteFile(filepath.Join(staging, "request.json"), mustMarshal(job), 0600); err != nil {
+				return failed("could not stage animation sample: " + err.Error())
+			}
+		}
 
 		imageWidth, imageHeight := strconv.Itoa(width), strconv.Itoa(height)
 		playerArgs := []string{"-batchmode", "-force-d3d11", "-logFile", out.LogFile,
@@ -310,12 +365,15 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 
 	data, readErr := os.ReadFile(filepath.Join(staging, "result.json"))
 	var receipt struct {
-		Success         bool   `json:"success"`
-		Message         string `json:"message"`
-		Stage           string `json:"stage"`
-		Node            string `json:"node"`
-		ReplacementKind string `json:"replacementKind"`
-		Component       string `json:"component"`
+		Clip            string   `json:"clip"`
+		Time            *float32 `json:"time"`
+		Length          *float32 `json:"clipLength"`
+		Success         bool     `json:"success"`
+		Message         string   `json:"message"`
+		Stage           string   `json:"stage"`
+		Node            string   `json:"node"`
+		ReplacementKind string   `json:"replacementKind"`
+		Component       string   `json:"component"`
 	}
 	if readErr != nil || json.Unmarshal(data, &receipt) != nil || receipt.Stage == "" {
 		return failed("preview Player did not return a valid result; check the Player log")
@@ -334,6 +392,13 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 	if receipt.Node != replacement.Node || receipt.ReplacementKind != pack.ReplacementKind ||
 		(replacement.Image && receipt.Component != "Image") {
 		return failed("preview result differs from the requested replacement; rebuild the preview Player")
+	}
+	if replacement.Time != nil {
+		if receipt.Clip != replacement.Clip || receipt.Time == nil || receipt.Length == nil ||
+			*receipt.Time != float32(*replacement.Time) || *receipt.Time > *receipt.Length {
+			return failed("preview Player did not confirm the requested animation sample")
+		}
+		out.Sample = &previewSample{Clip: receipt.Clip, Time: *receipt.Time, Length: *receipt.Length}
 	}
 	out.Stage = "output"
 	pngWidth, pngHeight := width, height

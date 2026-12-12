@@ -30,6 +30,7 @@ type previewSessionReport struct {
 }
 
 type previewSessionRequest struct {
+	previewAnimation
 	Directory string `json:"directory"`
 	Width     int    `json:"width"`
 	Height    int    `json:"height"`

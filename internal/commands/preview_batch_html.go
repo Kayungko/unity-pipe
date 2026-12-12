@@ -71,6 +71,7 @@ figcaption{margin-top:.3rem}
 {{if .Message}}<p>{{.Message}}</p>{{end}}
 {{with .Preview}}
   {{with .Crop}}<p>裁切 {{.Width}} × {{.Height}}，左上角（{{.X}}, {{.Y}}）</p>{{end}}
+  {{with .Sample}}<p>动画 {{.Clip}} · 采样 {{.Time}} 秒 / 总长 {{.Length}} 秒</p>{{end}}
   {{with asset .LogFile}}<p><a href="{{.}}">Player 日志</a></p>{{end}}
 {{end}}
 <div class="images">

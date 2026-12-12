@@ -27,6 +27,7 @@ namespace Unity.Pipeline.Preview
         public string replacementKind;
         public bool imageReplacement;
         public bool previewSession;
+        public bool animationSampling;
         public string bundle;
         public string[] dependencies;
 
@@ -92,7 +93,15 @@ namespace Unity.Pipeline.Preview
         }
 
         [Serializable]
-        private sealed class UrpPrefabResult : Result
+        private class SampledPrefabResult : Result
+        {
+            public string clip;
+            public float time;
+            public float clipLength;
+        }
+
+        [Serializable]
+        private sealed class UrpPrefabResult : SampledPrefabResult
         {
             public string renderPipeline = "URP";
             public string camera;
@@ -133,19 +142,25 @@ namespace Unity.Pipeline.Preview
                 slot = -1;
             var image = args.Length > index + 7 && args[index + 7] == "image";
             var crop = image && args.Length > index + 8 && args[index + 8] == "crop";
-            _ = Run(args[index + 1], args[index + 2], width, height, node, slot, image, crop);
+            _ = Run(new SessionRequest { directory = args[index + 1], width = width, height = height,
+                node = node, slot = slot, image = image, crop = crop }, args[index + 2]);
         }
 
-        private static async Task Run(string directory, string output, int width, int height, string node, int slot, bool image, bool crop)
+        private static async Task Run(SessionRequest job, string output)
         {
-            var result = await Render(directory, output, width, height, node, slot, image, crop);
+            var exit = 1;
             try
             {
+                var request = Path.Combine(output, "request.json");
+                if (File.Exists(request))
+                    job = JsonUtility.FromJson<SessionRequest>(File.ReadAllText(request));
+                var result = await Render(job, output);
                 File.WriteAllText(Path.Combine(output, "result.json"), JsonUtility.ToJson(result));
+                exit = result.success ? 0 : 1;
             }
             finally
             {
-                Application.Quit(result.success ? 0 : 1);
+                Application.Quit(exit);
             }
         }
 
@@ -159,6 +174,8 @@ namespace Unity.Pipeline.Preview
             public int slot = 0;
             public bool image = false;
             public bool crop = false;
+            public string clip = "";
+            public float time = 0;
         }
 
         // A private directory per batch and monotonic request directories keep
@@ -186,8 +203,7 @@ namespace Unity.Pipeline.Preview
                         await Task.Delay(20);
                     }
                     var job = JsonUtility.FromJson<SessionRequest>(File.ReadAllText(request));
-                    var result = await Render(job.directory, output, job.width, job.height,
-                        string.IsNullOrEmpty(job.node) ? null : job.node, job.slot, job.image, job.crop);
+                    var result = await Render(job, output);
                     // Render has already unloaded the temporary scene and bundles.
                     // Never reuse a host with uncertain cleanup.
                     var temp = Path.Combine(output, "result.tmp");
@@ -207,14 +223,18 @@ namespace Unity.Pipeline.Preview
             }
         }
 
-        private static async Task<Result> Render(string directory, string output, int width, int height, string node, int slot, bool image, bool crop)
+        private static async Task<Result> Render(SessionRequest job, string output)
         {
+            var directory = job.directory;
+            var width = job.width;
+            var height = job.height;
+            var node = string.IsNullOrEmpty(job.node) ? null : job.node;
             var pipeline = GraphicsSettings.currentRenderPipeline;
             var urp = pipeline != null &&
                 pipeline.GetType().FullName == "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset";
             Result result;
             if (node == null)
-                result = urp ? new UrpPrefabResult() : new Result();
+                result = urp ? new UrpPrefabResult() : string.IsNullOrEmpty(job.clip) ? new Result() : new SampledPrefabResult();
             else
                 result = urp ? new UrpReplacementResult() : new ReplacementResult();
             result.stage = "validate";
@@ -246,7 +266,7 @@ namespace Unity.Pipeline.Preview
                 var root = await LoadBundle(directory, package.bundle, bundles);
                 if (node != null)
                 {
-                    await RenderReplacement(host, root, package, node, slot, output, (ReplacementResult)result, image, crop);
+                    await RenderReplacement(host, root, package, node, job.slot, output, (ReplacementResult)result, job.image, job.crop);
                 }
                 else
                 {
@@ -257,7 +277,7 @@ namespace Unity.Pipeline.Preview
                         throw new InvalidDataException("Preview Prefab is absent from its bundle");
                     result.stage = "scene";
                     scene = SceneManager.CreateScene("UPipe Scene Preview", new CreateSceneParameters(LocalPhysicsMode.Physics3D));
-                    await RenderPrefab(scene, prefab, output, result);
+                    await RenderPrefab(scene, prefab, output, result, job);
                 }
                 result.success = true;
                 result.stage = "completed";
@@ -285,7 +305,48 @@ namespace Unity.Pipeline.Preview
             return result;
         }
 
-        private static async Task RenderPrefab(Scene scene, GameObject prefab, string output, Result result)
+        // Resolve the clip on its owning GameObject so nested animation bindings
+        // stay relative to the same root as in the authored Prefab.
+        private static Action PrepareSample(GameObject clone, SessionRequest job, SampledPrefabResult result)
+        {
+            result.stage = "sample";
+            result.clip = job.clip;
+            result.time = job.time;
+            GameObject owner = null;
+            AnimationClip selected = null;
+            void Match(GameObject target, AnimationClip clip)
+            {
+                if (clip == null || clip.name != job.clip)
+                    return;
+                if (selected != null && (owner != target || selected != clip))
+                    throw new InvalidOperationException("Ambiguous animation clip in Prefab: " + job.clip);
+                owner = target;
+                selected = clip;
+            }
+
+            foreach (var animator in clone.GetComponentsInChildren<Animator>(true))
+            {
+                animator.enabled = false;
+                var controller = animator.runtimeAnimatorController;
+                if (controller != null)
+                    foreach (var clip in controller.animationClips)
+                        Match(animator.gameObject, clip);
+            }
+            foreach (var animation in clone.GetComponentsInChildren<Animation>(true))
+            {
+                animation.enabled = false;
+                foreach (AnimationState state in animation)
+                    Match(animation.gameObject, state.clip);
+            }
+            if (selected == null)
+                throw new InvalidOperationException("Animation clip not found in Prefab: " + job.clip);
+            result.clipLength = selected.length;
+            if (float.IsNaN(job.time) || job.time < 0 || job.time > selected.length)
+                throw new ArgumentOutOfRangeException("time", "Sample time must be within the animation clip duration");
+            return () => selected.SampleAnimation(owner, job.time);
+        }
+
+        private static async Task RenderPrefab(Scene scene, GameObject prefab, string output, Result result, SessionRequest job)
         {
             var urp = result is UrpPrefabResult;
             var layer = urp ? FindUnusedLayer("No free layer is available to isolate the URP preview Prefab") : PreviewLayer;
@@ -304,8 +365,11 @@ namespace Unity.Pipeline.Preview
             result.missingScripts = behaviours.Count(item => item == null);
             if (result.missingScripts > 0)
                 throw new InvalidDataException("Prefab contains missing Player script types");
+            // Do not advance controllers or fire autoplay events before sampling.
+            var sample = string.IsNullOrEmpty(job.clip) ? null : PrepareSample(clone, job, (SampledPrefabResult)result);
             stage.SetActive(true);
             await Task.Yield();
+            sample?.Invoke();
 
             result.stage = "render";
             var rootCanvases = clone.GetComponentsInChildren<Canvas>()
