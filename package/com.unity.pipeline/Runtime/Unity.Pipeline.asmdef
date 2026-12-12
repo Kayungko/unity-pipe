@@ -3,7 +3,9 @@
     "rootNamespace": "Unity.Pipeline",
     "references": [
         "Unity.Pipeline.IlInterpreter",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "UnityEngine.UI",
+        "Unity.TextMeshPro"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -20,6 +22,16 @@
     "autoReferenced": true,
     "defineConstraints": [],
     "versionDefines": [
+        {
+            "name": "com.unity.ugui",
+            "expression": "1.0.0",
+            "define": "PIPELINE_UGUI"
+        },
+        {
+            "name": "com.unity.textmeshpro",
+            "expression": "3.0.0",
+            "define": "PIPELINE_TMP"
+        },
         {
             "name": "com.unity.inputsystem",
             "expression": "1.0.0",

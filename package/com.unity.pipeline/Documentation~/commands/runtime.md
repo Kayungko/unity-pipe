@@ -40,6 +40,23 @@ Set the time scale for the application.
 **Returns:** `string`
 **Notes:** `MainThreadRequired = true`, `RuntimeOnly`.
 
+### `runtime_query`
+
+Read a main-thread snapshot of loaded GameObjects in Play Mode or a development Player. Includes additive scenes and persistent roots that Unity exposes through FindObjectsByType. Objects with DontSave flags may be omitted. This command does not inspect UI Toolkit elements.
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `name`, `path` | omitted | Exact name or slash-separated path from a root, without a leading slash. Paths can be ambiguous. |
+| `scene` | omitted | Scene name or asset path. |
+| `instanceId`, `parentId` | 0 | GameObject ID or direct parent's GameObject ID. Zero disables that filter. Negative IDs are valid. |
+| `component` | omitted | Exact simple or full component type name. |
+| `includeInactive` | true | Set false to require activeInHierarchy. |
+| `offset`, `limit` | 0, 50 | Skip a nonnegative number of matches and return 1–200 at most. |
+
+All filters combine with AND and strings are case-sensitive. The result includes `frame`, total `matched`, `offset`, `limit`, `hasMore` and `nodes` ordered by instance ID. Each call reads a new frame, so changes between pages can move entries. A miss returns an empty list. Edit Mode and invalid paging fail with exit 20.
+
+Nodes include scene name, path and handle, hierarchy path, instance and parent IDs, sibling index, child count, activeSelf, activeInHierarchy and components. Components report full type, Behaviour.enabled where applicable and text from UGUI Text or TMP_Text when installed. Missing scripts are marked `missing`. Activation alone does not establish visibility or hit testing. Re-query after scene transitions and never carry IDs between sessions.
+
 ### `simulate_key`
 Simulate a keyboard key event (Input System). Drives the running app.
 

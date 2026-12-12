@@ -130,6 +130,12 @@ A filter matching zero tests is reported as `{"status":"completed","message":"fi
 
 See the [unity-pipe README](https://github.com/Kayungko/unity-pipe#readme) for build configurations and preview manifests. Keep Unity acceptance in a disposable project and preserve evidence outside it before cleaning up its Editor, Player and Hub entries.
 
+### Inspect live nodes
+
+With Pipeline `0.6.0-2022.41` or later discover `commands --full --query runtime_query`. In Play Mode use `upipe exec runtime_query --project-path <project> --params '{"name":"Caption","component":"Text"}' --json`. For a development Player substitute `--player-path <player-directory>`. Exact filters combine. Inactive nodes are included by default. Inspect `data.result.matched`, `nodes` and `hasMore`. Page with `offset` and `limit` (1–200) while the scene is stable.
+
+Zero matches is a successful empty result. For ambiguous paths compare scene, parentId and siblingIndex before selecting an instanceId. Query direct children with parentId. After input, wait for UI processing and read activeSelf, activeInHierarchy and components[].text by instanceId on the same target. Re-discover IDs after reload. Active nodes can still be blocked. Edit Mode and invalid paging return exit 20.
+
 ### Keyboard and pointer input
 
 With Pipeline `0.6.0-2022.40` or later, discover `commands --full --query simulate` on the intended target. In Play Mode use `upipe exec simulate_key --project-path <project> --params '{"key":"Space","action":"press"}' --json`. In a development Player use `upipe exec simulate_pointer --player-path <player-directory> --params '{"x":320,"y":240,"action":"click"}' --json`. Both commands support either target. Use game pixels from the bottom left. Pair explicit `down` with `up`.

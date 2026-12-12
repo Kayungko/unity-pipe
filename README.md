@@ -34,6 +34,18 @@
 
 > 📌 本仓库为**私有仓库**：下载安装包前需先获得仓库所有者的 GitHub 访问授权。
 
+## 查询运行时节点
+
+Pipeline `0.6.0-2022.41` 起，Play Mode 和开发 Player 可以只读查询当前场景、附加场景和跨场景保留的 GameObject。
+
+```powershell
+upipe commands --project-path $project --full --query runtime_query --json
+upipe exec runtime_query --project-path $project --params '{"name":"Caption","component":"Text"}' --json
+upipe exec runtime_query --player-path $playerDir --params '{"path":"Overlay/Panel/Caption","includeInactive":false}' --json
+```
+
+从 `data.result.nodes` 读取路径、实例 ID、父节点 ID、同级序号、激活状态、组件和 UGUI / TMP 文本。同名同路径会保留多个结果。用同一实例返回的 `instanceId` 复查，用 `parentId` 查直接子节点。零匹配返回空数组，Edit Mode 和非法分页返回退出码 20。详见[参数及限制](package/com.unity.pipeline/Documentation~/commands/runtime.md#runtime_query)。
+
 ## 模拟键盘和鼠标输入
 
 Pipeline `0.6.0-2022.40` 起，在 Play Mode 或启用 Pipeline 的开发 Player 中使用 Input System。工程需安装 `com.unity.inputsystem`，启用新输入或 Both，并有可用的对应设备。Legacy 可单独使用 Pipeline，输入模拟会返回退出码 20。

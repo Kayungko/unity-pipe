@@ -1,0 +1,323 @@
+diff --git a/com.unity.pipeline/Documentation~/commands/runtime.md b/com.unity.pipeline/Documentation~/commands/runtime.md
+index d78b301..0f31f3a 100644
+--- a/com.unity.pipeline/Documentation~/commands/runtime.md
++++ b/com.unity.pipeline/Documentation~/commands/runtime.md
+@@ -40,6 +40,23 @@ Set the time scale for the application.
+ **Returns:** `string`
+ **Notes:** `MainThreadRequired = true`, `RuntimeOnly`.
+
++### `runtime_query`
++
++Read a main-thread snapshot of loaded GameObjects in Play Mode or a development Player. Includes additive scenes and persistent roots that Unity exposes through FindObjectsByType. Objects with DontSave flags may be omitted. This command does not inspect UI Toolkit elements.
++
++| Parameter | Default | Meaning |
++|-----------|---------|---------|
++| `name`, `path` | omitted | Exact name or slash-separated path from a root, without a leading slash. Paths can be ambiguous. |
++| `scene` | omitted | Scene name or asset path. |
++| `instanceId`, `parentId` | 0 | GameObject ID or direct parent's GameObject ID. Zero disables that filter. Negative IDs are valid. |
++| `component` | omitted | Exact simple or full component type name. |
++| `includeInactive` | true | Set false to require activeInHierarchy. |
++| `offset`, `limit` | 0, 50 | Skip a nonnegative number of matches and return 1–200 at most. |
++
++All filters combine with AND and strings are case-sensitive. The result includes `frame`, total `matched`, `offset`, `limit`, `hasMore` and `nodes` ordered by instance ID. Each call reads a new frame, so changes between pages can move entries. A miss returns an empty list. Edit Mode and invalid paging fail with exit 20.
++
++Nodes include scene name, path and handle, hierarchy path, instance and parent IDs, sibling index, child count, activeSelf, activeInHierarchy and components. Components report full type, Behaviour.enabled where applicable and text from UGUI Text or TMP_Text when installed. Missing scripts are marked `missing`. Activation alone does not establish visibility or hit testing. Re-query after scene transitions and never carry IDs between sessions.
++
+ ### `simulate_key`
+ Simulate a keyboard key event (Input System). Drives the running app.
+
+diff --git a/com.unity.pipeline/Documentation~/index.md b/com.unity.pipeline/Documentation~/index.md
+index 712476b..702bafe 100644
+--- a/com.unity.pipeline/Documentation~/index.md
++++ b/com.unity.pipeline/Documentation~/index.md
+@@ -256,6 +256,7 @@ Every available command, grouped by area. Each name links to its full reference
+ | Command | Description |
+ |---------|-------------|
+ | [`runtime_status`](commands/runtime.md#runtime_status) | Runtime application status. |
++| [`runtime_query`](commands/runtime.md#runtime_query) | Read GameObjects, components and text in Play Mode or a development Player. |
+ | [`quit`](commands/runtime.md#quit) | Quit the application. |
+ | [`set_target_framerate`](commands/runtime.md#set_target_framerate) | Set the target frame rate. |
+ | [`set_timescale`](commands/runtime.md#set_timescale) | Set the time scale. |
+diff --git a/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs b/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs
+new file mode 100644
+index 0000000..ef8fe33
+--- /dev/null
++++ b/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs
+@@ -0,0 +1,125 @@
++using System.Collections.Generic;
++using Unity.Pipeline.Commands;
++using UnityEngine;
++
++namespace Unity.Pipeline.Runtime.Commands
++{
++    static class RuntimeQueryCommand
++    {
++        [CliCommand("runtime_query", "Read live GameObjects in Play Mode or a development Player. Exact filters combine with AND.",
++            MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "runtime/hierarchy" })]
++        public static PipelineCommandResult Query(
++            [CliArg("name", "Exact GameObject name.")] string name = null,
++            [CliArg("path", "Exact hierarchy path, e.g. Canvas/Panel/Label. May match multiple nodes.")] string path = null,
++            [CliArg("scene", "Scene name or asset path.")] string scene = null,
++            [CliArg("instanceId", "Instance ID in this live session. Zero means any.")] int instanceId = 0,
++            [CliArg("parentId", "Direct parent's instance ID. Zero means any.")] int parentId = 0,
++            [CliArg("component", "Exact simple or full component type name.")] string component = null,
++            [CliArg("includeInactive", "Include inactive nodes.")] bool includeInactive = true,
++            [CliArg("offset", "Number of matches to skip in instance ID order.")] int offset = 0,
++            [CliArg("limit", "Maximum nodes to return (1-200).")] int limit = 50)
++        {
++            if (!Application.isPlaying)
++                return PipelineCommandResult.Fail("Enter Play Mode before querying runtime nodes.");
++            if (offset < 0 || limit < 1 || limit > 200)
++                return PipelineCommandResult.Fail("Use offset >= 0 and limit between 1 and 200.");
++
++            // Include persistent runtime roots without creating a probe in DontDestroyOnLoad.
++            var inactive = includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude;
++            var nodes = new List<object>(limit);
++            var parts = new List<Component>();
++            int matched = 0;
++            foreach (var go in Object.FindObjectsByType<GameObject>(inactive, FindObjectsSortMode.InstanceID))
++            {
++                var host = go.scene;
++                if (!host.isLoaded || (instanceId != 0 && go.GetInstanceID() != instanceId) ||
++                    (scene != null && host.name != scene && host.path != scene) ||
++                    (name != null && go.name != name))
++                    continue;
++
++                var transform = go.transform;
++                var parent = transform.parent;
++                int parentInstanceId = parent ? parent.gameObject.GetInstanceID() : 0;
++                if (parentId != 0 && parentId != parentInstanceId)
++                    continue;
++                string hierarchy = path == null ? null : HierarchyPath(transform);
++                if (path != null && path != hierarchy)
++                    continue;
++
++                if (component != null)
++                {
++                    go.GetComponents(parts);
++                    if (!HasComponent(parts, component))
++                        continue;
++                }
++                if (matched++ < offset || nodes.Count == limit)
++                    continue;
++                if (component == null)
++                    go.GetComponents(parts);
++                nodes.Add(new
++                {
++                    instanceId = go.GetInstanceID(), parentId = parentInstanceId,
++                    name = go.name, path = hierarchy ?? HierarchyPath(transform),
++                    scene = host.name, scenePath = host.path, sceneHandle = host.handle,
++                    siblingIndex = transform.GetSiblingIndex(), childCount = transform.childCount,
++                    go.activeSelf, go.activeInHierarchy, components = Describe(parts)
++                });
++            }
++            return PipelineCommandResult.Succeed(new
++            {
++                frame = Time.frameCount, matched, offset, limit,
++                hasMore = matched - offset > nodes.Count, nodes
++            });
++        }
++
++        static string HierarchyPath(Transform node)
++        {
++            var names = new Stack<string>();
++            for (; node; node = node.parent)
++                names.Push(node.name);
++            return string.Join("/", names);
++        }
++
++        static bool HasComponent(List<Component> parts, string name)
++        {
++            foreach (var part in parts)
++            {
++                if (!part) continue;
++                var type = part.GetType();
++                if (type.Name == name || type.FullName == name)
++                    return true;
++            }
++            return false;
++        }
++
++        static List<object> Describe(List<Component> parts)
++        {
++            var result = new List<object>(parts.Count);
++            foreach (var part in parts)
++            {
++                if (!part)
++                {
++                    result.Add(new { missing = true });
++                    continue;
++                }
++                // Only inspect known display components. Never invoke arbitrary script getters.
++                string text = null;
++#if PIPELINE_UGUI
++                if (part is UnityEngine.UI.Text label)
++                    text = label.text;
++#endif
++#if PIPELINE_TMP
++                if (part is TMPro.TMP_Text tmp)
++                    text = tmp.text;
++#endif
++                result.Add(new
++                {
++                    type = part.GetType().FullName,
++                    enabled = part is Behaviour behaviour ? (bool?)behaviour.enabled : null,
++                    text
++                });
++            }
++            return result;
++        }
++    }
++}
+diff --git a/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs.meta b/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs.meta
+new file mode 100644
+index 0000000..d8ad5d5
+--- /dev/null
++++ b/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs.meta
+@@ -0,0 +1,11 @@
++fileFormatVersion: 2
++guid: d5ed3bbff6ae12c4880a45d6b61dc77b
++MonoImporter:
++  externalObjects: {}
++  serializedVersion: 2
++  defaultReferences: []
++  executionOrder: 0
++  icon: {instanceID: 0}
++  userData:
++  assetBundleName:
++  assetBundleVariant:
+diff --git a/com.unity.pipeline/Runtime/Unity.Pipeline.asmdef b/com.unity.pipeline/Runtime/Unity.Pipeline.asmdef
+index 4875280..66a28ae 100644
+--- a/com.unity.pipeline/Runtime/Unity.Pipeline.asmdef
++++ b/com.unity.pipeline/Runtime/Unity.Pipeline.asmdef
+@@ -3,7 +3,9 @@
+     "rootNamespace": "Unity.Pipeline",
+     "references": [
+         "Unity.Pipeline.IlInterpreter",
+-        "Unity.InputSystem"
++        "Unity.InputSystem",
++        "UnityEngine.UI",
++        "Unity.TextMeshPro"
+     ],
+     "includePlatforms": [],
+     "excludePlatforms": [],
+@@ -20,6 +22,16 @@
+     "autoReferenced": true,
+     "defineConstraints": [],
+     "versionDefines": [
++        {
++            "name": "com.unity.ugui",
++            "expression": "1.0.0",
++            "define": "PIPELINE_UGUI"
++        },
++        {
++            "name": "com.unity.textmeshpro",
++            "expression": "3.0.0",
++            "define": "PIPELINE_TMP"
++        },
+         {
+             "name": "com.unity.inputsystem",
+             "expression": "1.0.0",
+diff --git a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
+new file mode 100644
+index 0000000..a2b4599
+--- /dev/null
++++ b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
+@@ -0,0 +1,67 @@
++using Newtonsoft.Json.Linq;
++using NUnit.Framework;
++using Unity.Pipeline.Runtime.Commands;
++using UnityEngine;
++
++namespace Unity.Pipeline.Tests.Runtime
++{
++    public class RuntimeQueryCommandTests
++    {
++        GameObject root;
++        GameObject first;
++        GameObject second;
++
++        [SetUp]
++        public void CreateSiblings()
++        {
++            root = new GameObject("QueryTestRoot");
++            first = new GameObject("Same");
++            second = new GameObject("Same");
++            first.transform.SetParent(root.transform);
++            second.transform.SetParent(root.transform);
++        }
++
++        [TearDown]
++        public void Cleanup() => Object.DestroyImmediate(root);
++
++        [Test]
++        public void SamePath_RetainsEachIdentityAcrossPages()
++        {
++            JObject Page(int offset) => JObject.FromObject(RuntimeQueryCommand.Query(
++                path: "QueryTestRoot/Same", parentId: root.GetInstanceID(), limit: 1, offset: offset).Value);
++
++            var a = Page(0);
++            var b = Page(1);
++            Assert.AreEqual(2, (int)a["matched"]);
++            Assert.IsTrue((bool)a["hasMore"]);
++            Assert.IsFalse((bool)b["hasMore"]);
++            CollectionAssert.AreEquivalent(new[] { first.GetInstanceID(), second.GetInstanceID() },
++                new[] { (int)a["nodes"][0]["instanceId"], (int)b["nodes"][0]["instanceId"] });
++            Assert.IsEmpty((JArray)Page(2)["nodes"]);
++        }
++
++        [Test]
++        public void InactiveParent_DoesNotChangeChildState()
++        {
++            root.SetActive(false);
++            var snapshot = JObject.FromObject(RuntimeQueryCommand.Query(
++                instanceId: first.GetInstanceID(), component: "UnityEngine.Transform").Value);
++            Assert.AreEqual(1, (int)snapshot["matched"]);
++            Assert.IsTrue((bool)snapshot["nodes"][0]["activeSelf"]);
++            Assert.IsFalse((bool)snapshot["nodes"][0]["activeInHierarchy"]);
++            var active = JObject.FromObject(RuntimeQueryCommand.Query(
++                parentId: root.GetInstanceID(), includeInactive: false).Value);
++            Assert.AreEqual(0, (int)active["matched"]);
++            Assert.IsTrue(first.activeSelf);
++            Assert.IsFalse(root.activeSelf);
++        }
++
++        [TestCase(-1, 10)]
++        [TestCase(0, 0)]
++        [TestCase(0, 201)]
++        public void InvalidPage_Fails(int offset, int limit)
++        {
++            Assert.IsFalse(RuntimeQueryCommand.Query(offset: offset, limit: limit).Success);
++        }
++    }
++}
+diff --git a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs.meta b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs.meta
+new file mode 100644
+index 0000000..901603b
+--- /dev/null
++++ b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs.meta
+@@ -0,0 +1,11 @@
++fileFormatVersion: 2
++guid: 63d719695315d494580bb24c3d52c0b2
++MonoImporter:
++  externalObjects: {}
++  serializedVersion: 2
++  defaultReferences: []
++  executionOrder: 0
++  icon: {instanceID: 0}
++  userData:
++  assetBundleName:
++  assetBundleVariant:
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 9ac9b19..52bb334 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.40",
++  "version": "0.6.0-2022.41",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",
