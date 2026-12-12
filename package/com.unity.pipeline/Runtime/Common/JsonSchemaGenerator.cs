@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Unity.Pipeline.Models;
 
 namespace Unity.Pipeline.Commands
 {
@@ -71,7 +72,7 @@ namespace Unity.Pipeline.Commands
         /// </summary>
         private static JObject GenerateParameterSchema(CommandParameterInfo parameter)
         {
-            var schema = GenerateTypeSchema(parameter.ParameterType, new HashSet<Type>());
+            var schema = GenerateTypeSchema(parameter.ParameterType, new HashSet<Type>(), parameter.Required);
             schema["description"] = parameter.Description;
             if (parameter.ParameterType == typeof(string) && parameter.Choices?.Length > 0)
                 schema["enum"] = new JArray(parameter.Choices);
@@ -98,8 +99,10 @@ namespace Unity.Pipeline.Commands
         /// tracks structured types currently being expanded so self-referential graphs don't recurse
         /// forever.
         /// </summary>
-        private static JObject GenerateTypeSchema(Type type, HashSet<Type> visited)
+        private static JObject GenerateTypeSchema(Type type, HashSet<Type> visited, bool required = true)
         {
+            if (type == typeof(ObjectRef)) return GenerateObjectRefSchema(required);
+
             // JSON tokens carry their own shape. A field setter can take a number,
             // a string, a whole array or a structured value depending on its target.
             if (type == typeof(JToken)) return new JObject();
@@ -140,6 +143,65 @@ namespace Unity.Pipeline.Commands
 
             return schema;
         }
+
+        // ObjectRefConverter accepts a string handle, an instance ID or a structured
+        // reference. An echoed handle may contain several selectors and null fields.
+        private static JObject GenerateObjectRefSchema(bool required)
+        {
+            var handle = new JObject
+            {
+                ["type"] = "string",
+                ["description"] = "Asset or hierarchy path, GlobalObjectId, GUID, guid:<hex>:<fileId> or instanceId:<id>."
+            };
+            if (required)
+                handle["pattern"] = @"\S";
+
+            // Keep canonical names in one properties map. Case-only duplicates
+            // break clients whose JSON object keys are case-insensitive.
+            var properties = new JObject
+            {
+                ["globalId"] = new JObject { ["type"] = new JArray("string", "null") },
+                ["path"] = new JObject { ["type"] = new JArray("string", "null") },
+                ["guid"] = new JObject { ["type"] = new JArray("string", "null") },
+                ["fileId"] = NumericIdSchema(),
+                ["instanceId"] = NumericIdSchema(),
+                ["hierarchyPath"] = new JObject { ["type"] = new JArray("string", "null") }
+            };
+            // Disjoint schema branches can also describe common ID spellings.
+            // fileId selects a sub-asset with its GUID, never an asset by itself.
+            var selectors = new JArray();
+            foreach (var name in new[] { "globalId", "path", "guid", "instanceId", "hierarchyPath", "globalID", "GUID", "instanceID" })
+            {
+                var selector = name == "instanceId" || name == "instanceID"
+                    ? new JObject { ["type"] = new JArray("integer", "string"), ["pattern"] = @"^-?[0-9]+$" }
+                    : new JObject { ["type"] = "string", ["pattern"] = @"\S" };
+                selectors.Add(new JObject
+                {
+                    ["required"] = new JArray(name),
+                    ["properties"] = new JObject { [name] = selector }
+                });
+            }
+            var forms = new JArray(handle,
+                new JObject { ["type"] = "integer", ["description"] = "Loaded object instance ID." },
+                new JObject
+                {
+                    ["type"] = "object",
+                    ["description"] = "Supply globalId, path, guid with optional fileId, instanceId or hierarchyPath. Use decimal strings for IDs that would lose precision.",
+                    ["properties"] = properties,
+                    ["patternProperties"] = new JObject { ["^fileID$"] = NumericIdSchema() },
+                    ["anyOf"] = selectors
+                });
+            if (!required)
+                forms.Add(new JObject { ["type"] = "null" });
+
+            return new JObject { ["anyOf"] = forms };
+        }
+
+        private static JObject NumericIdSchema() => new JObject
+        {
+            ["type"] = new JArray("integer", "string", "null"),
+            ["pattern"] = @"^-?[0-9]+$"
+        };
 
         internal static JObject DescribeEnum(Type type)
         {
@@ -187,7 +249,7 @@ namespace Unity.Pipeline.Commands
 
                 foreach (var member in GetSchemaMembers(type))
                 {
-                    var memberSchema = GenerateTypeSchema(member.Type, visited);
+                    var memberSchema = GenerateTypeSchema(member.Type, visited, member.Required);
                     if (member.Type == typeof(string) && member.Choices?.Length > 0)
                         memberSchema["enum"] = new JArray(member.Choices);
                     if (!string.IsNullOrEmpty(member.Description))
