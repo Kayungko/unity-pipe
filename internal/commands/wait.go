@@ -16,10 +16,12 @@ import (
 func WaitCommand() SubCommand {
 	return SubCommand{
 		Name:     "wait",
-		Synopsis: "upipe wait ready | wait test --run-id ID | wait runtime --condition KIND",
+		Synopsis: "upipe wait ready | wait compile | wait build | wait operation | wait test --run-id ID | wait runtime --condition KIND",
 		Run: func(rt *Runtime, args []string) (any, error) {
 			if len(args) > 0 {
 				switch args[0] {
+				case "compile", "build", "operation":
+					return waitOperationCommand(args[0]).Run(rt, args[1:])
 				case "ready":
 					return waitReadyCommand().Run(rt, args[1:])
 				case "test":
@@ -33,7 +35,7 @@ func WaitCommand() SubCommand {
 			if _, err := parseArgs(flags, args); err != nil {
 				return nil, usageErr("wait: " + err.Error())
 			}
-			return nil, usageErr("wait: expected 'ready', 'test' or 'runtime'")
+			return nil, usageErr("wait: expected ready, compile, build, operation, test or runtime")
 		},
 	}
 }

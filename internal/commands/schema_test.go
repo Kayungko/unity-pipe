@@ -8,7 +8,7 @@ import (
 
 func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 	schema, err := describeCLI("")
-	if err != nil || len(schema.Commands) != len(All())+8 {
+	if err != nil || len(schema.Commands) != len(All())+11 {
 		t.Fatalf("incomplete schema: %d commands, %v", len(schema.Commands), err)
 	}
 	byName := make(map[string]cliCommandSchema, len(schema.Commands))
