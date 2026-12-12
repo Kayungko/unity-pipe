@@ -2372,7 +2372,7 @@ namespace Unity.Pipeline
         /// asked, an ignored <c>timeout</c> waits longer than allowed. The slot still gets the default
         /// so the array stays well-formed, but the callers reject the request.</para>
         /// </summary>
-        private object[] ExtractCommandParameters(CommandInfo command, Newtonsoft.Json.Linq.JObject parametersJson, out string conversionError)
+        internal static object[] ExtractCommandParameters(CommandInfo command, Newtonsoft.Json.Linq.JObject parametersJson, out string conversionError)
         {
             StringBuilder conversionErrors = null;
             var parameterValues = new object[command.Parameters.Count];
@@ -2431,8 +2431,10 @@ namespace Unity.Pipeline
                 }
                 else
                 {
-                    // Use type's default value for value types, null for reference types
-                    parameterValues[i] = paramInfo.ParameterType.IsValueType
+                    // Preserve absence for ValidateCommandParameters. Synthesizing
+                    // default(T) here makes a missing required enum look like an
+                    // explicit zero. Declared defaults and supplied zero survive above.
+                    parameterValues[i] = !paramInfo.Required && paramInfo.ParameterType.IsValueType
                         ? Activator.CreateInstance(paramInfo.ParameterType)
                         : null;
                 }

@@ -16,6 +16,22 @@ namespace Unity.Pipeline.Tests.Runtime
             Access access = Access.Read) => (int)stage;
 
         [Test]
+        public void RequiredEnumDistinguishesOmissionFromExplicitZero()
+        {
+            using (CommandRegistry.RegisterCommand("qa_required", "Required", (System.Func<Stage, Access, int>)Read))
+            {
+                var command = CommandRegistry.DiscoverCommands().Single(c => c.Name == "qa_required");
+                var missing = BasePipelineServer.ExtractCommandParameters(command, new JObject(), out var error);
+                Assert.IsNull(error);
+                Assert.IsNull(missing[0]);
+                Assert.AreEqual(Access.Read, missing[1]);
+                var supplied = BasePipelineServer.ExtractCommandParameters(command, new JObject { ["stage"] = 0 }, out error);
+                Assert.IsNull(error);
+                Assert.AreEqual(Stage.Idle, supplied[0]);
+            }
+        }
+
+        [Test]
         public void EnumSchemaPreservesNamesAndUnderlyingValues()
         {
             using (CommandRegistry.RegisterCommand("qa_schema", "Schema", (System.Func<Stage, Access, int>)Read))

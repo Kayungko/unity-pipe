@@ -124,7 +124,7 @@ index 8ecf910..10916b8 100644
              [CliArg("path", "Exact, unique GameObject hierarchy path.")] string path = null,
              [CliArg("normalizedValue", "Slider position in [0,1], before whole-number rounding.")] float normalizedValue = -1,
 diff --git a/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs b/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
-index 82ac34e..1462d98 100644
+index 82ac34e..b705a8a 100644
 --- a/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
 +++ b/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
 @@ -1070,6 +1070,16 @@ namespace Unity.Pipeline
@@ -144,6 +144,28 @@ index 82ac34e..1462d98 100644
              if (AcceptsBinaryStdin(command))
                  entry["acceptsBinaryStdin"] = true;
              return entry;
+@@ -2362,7 +2372,7 @@ namespace Unity.Pipeline
+         /// asked, an ignored <c>timeout</c> waits longer than allowed. The slot still gets the default
+         /// so the array stays well-formed, but the callers reject the request.</para>
+         /// </summary>
+-        private object[] ExtractCommandParameters(CommandInfo command, Newtonsoft.Json.Linq.JObject parametersJson, out string conversionError)
++        internal static object[] ExtractCommandParameters(CommandInfo command, Newtonsoft.Json.Linq.JObject parametersJson, out string conversionError)
+         {
+             StringBuilder conversionErrors = null;
+             var parameterValues = new object[command.Parameters.Count];
+@@ -2421,8 +2431,10 @@ namespace Unity.Pipeline
+                 }
+                 else
+                 {
+-                    // Use type's default value for value types, null for reference types
+-                    parameterValues[i] = paramInfo.ParameterType.IsValueType
++                    // Preserve absence for ValidateCommandParameters. Synthesizing
++                    // default(T) here makes a missing required enum look like an
++                    // explicit zero. Declared defaults and supplied zero survive above.
++                    parameterValues[i] = !paramInfo.Required && paramInfo.ParameterType.IsValueType
+                         ? Activator.CreateInstance(paramInfo.ParameterType)
+                         : null;
+                 }
 diff --git a/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs b/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs
 index 693549e..c0f32bb 100644
 --- a/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs
@@ -293,10 +315,10 @@ index f956aa2..eb0209a 100644
 \ No newline at end of file
 +}
 diff --git a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
-index c4c0d90..b7b87c6 100644
+index c4c0d90..8075453 100644
 --- a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
 +++ b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
-@@ -7,6 +7,33 @@ using UnityEngine;
+@@ -7,6 +7,49 @@ using UnityEngine;
 
  namespace Unity.Pipeline.Tests.Runtime
  {
@@ -307,6 +329,22 @@ index c4c0d90..b7b87c6 100644
 +
 +        static int Read([CliArg("stage", "Stage", Required = true)] Stage stage,
 +            Access access = Access.Read) => (int)stage;
++
++        [Test]
++        public void RequiredEnumDistinguishesOmissionFromExplicitZero()
++        {
++            using (CommandRegistry.RegisterCommand("qa_required", "Required", (System.Func<Stage, Access, int>)Read))
++            {
++                var command = CommandRegistry.DiscoverCommands().Single(c => c.Name == "qa_required");
++                var missing = BasePipelineServer.ExtractCommandParameters(command, new JObject(), out var error);
++                Assert.IsNull(error);
++                Assert.IsNull(missing[0]);
++                Assert.AreEqual(Access.Read, missing[1]);
++                var supplied = BasePipelineServer.ExtractCommandParameters(command, new JObject { ["stage"] = 0 }, out error);
++                Assert.IsNull(error);
++                Assert.AreEqual(Stage.Idle, supplied[0]);
++            }
++        }
 +
 +        [Test]
 +        public void EnumSchemaPreservesNamesAndUnderlyingValues()
