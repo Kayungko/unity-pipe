@@ -178,7 +178,7 @@ namespace Unity.Pipeline.Runtime.Commands
                     try
                     {
                         await NextUpdate();
-                        if (slider && slider.isActiveAndEnabled && slider.IsInteractable() &&
+                        if (Application.isPlaying && slider && slider.isActiveAndEnabled && slider.IsInteractable() &&
                             events && Mouse.current == mouse && HitTest(events, target, point, true) == null)
                         {
                             RuntimeInputCommand.SimulatePointer(point.x, point.y, "move");
@@ -193,7 +193,7 @@ namespace Unity.Pipeline.Runtime.Commands
                 }
                 await NextUpdate();
                 bool typed = false;
-                if (field && field.isFocused && field.isActiveAndEnabled && field.IsInteractable() &&
+                if (Application.isPlaying && field && field.isFocused && field.isActiveAndEnabled && field.IsInteractable() &&
                     !field.readOnly && field.inputType != InputField.InputType.Password &&
                     events && events.currentSelectedGameObject == target && HitTest(events, target, point, false) == null)
                 {
@@ -237,9 +237,13 @@ namespace Unity.Pipeline.Runtime.Commands
 
         static async Task NextUpdate()
         {
-            // The dispatcher may run before or after EventSystem.Update. Also allow InputField.LateUpdate to focus.
-            await Task.Yield();
-            await Task.Yield();
+            // Player can pump multiple continuations in one frame. Allow EventSystem.Update
+            // and InputField.LateUpdate to finish even when dispatch ran after Update.
+            int start = Time.frameCount;
+            double deadline = Time.realtimeSinceStartupAsDouble + 2;
+            while (Application.isPlaying && Time.frameCount - start < 2 &&
+                   Time.realtimeSinceStartupAsDouble < deadline)
+                await Task.Yield();
         }
 
         static void TypeText(InputField field, string text)
