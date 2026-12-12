@@ -126,6 +126,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
             package.imageReplacement = PreviewPackage.FindImageType() != null;
             package.previewSession = true;
             package.animationSampling = true;
+            package.prefabNodeCapture = true;
             using var output = new FileStream(outputPath + ".scene-preview.json", FileMode.CreateNew);
             using var writer = new StreamWriter(output);
             writer.Write(JsonUtility.ToJson(package));

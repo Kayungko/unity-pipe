@@ -13,6 +13,45 @@ import (
 	"github.com/Kayungko/unity-pipe/internal/protocol"
 )
 
+func TestPreviewResolutionExpansion(t *testing.T) {
+	dir := t.TempDir()
+	path, out := filepath.Join(dir, "input.json"), filepath.Join(dir, "out")
+	read := func(cases string) (previewBatchConfig, error) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(`{"playerExe":"Test.exe","cases":[`+cases+`]}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return readPreviewBatch(path, out)
+	}
+	spec, err := read(`{"id":"ui","bundleDir":"A","captureNode":"/Panel/Title","clip":"Open","time":0,
+		"resolutions":[{"width":640,"height":360,"baseline":"screen.png","nodeBaseline":"part.png"},{"width":480,"height":800}]},
+		{"id":"old","bundleDir":"B"}`)
+	if err != nil || len(spec.Cases) != 3 {
+		t.Fatalf("manifest: %+v %v", spec, err)
+	}
+	a, b, c := spec.Cases[0], spec.Cases[1], spec.Cases[2]
+	if a.ID != "ui-640x360" || a.NodeBaseline != filepath.Join(dir, "part.png") || a.Baseline != filepath.Join(dir, "screen.png") ||
+		b.ID != "ui-480x800" || b.NodeBaseline != "" || b.Baseline != "" || b.CaptureNode != "/Panel/Title" || b.Time == nil || *b.Time != 0 ||
+		c.ID != "old" || c.Width != 768 || c.Height != 768 {
+		t.Fatalf("incorrect expansion: %+v", spec)
+	}
+	for _, tail := range []string{
+		`"resolutions":[]}`,
+		`"resolutions":[{"width":100}]}`,
+		`"resolutions":[{"width":63,"height":100}]}`,
+		`"width":200,"resolutions":[{"width":100,"height":100}]}`,
+		`"baseline":"shared.png","resolutions":[{"width":100,"height":100}]}`,
+		`"resolutions":[{"width":100,"height":100},{"width":100,"height":100}]}`,
+		`"resolutions":[{"width":100,"height":100}]},{"id":"UI-100x100","bundleDir":"B"}`,
+		`"captureNode":"/Text","resolutions":[{"width":100,"height":100,"nodeBaseline":"out/item.png"}]}`,
+		`"captureNode":"Title"}`, `"captureNode":"/Panel//Title"}`, `"captureNode":"/Title","node":"/Title"}`, `"nodeBaseline":"a.png"}`,
+	} {
+		if _, err := read(`{"id":"ui","bundleDir":"A",` + tail); err == nil {
+			t.Errorf("accepted %s", tail)
+		}
+	}
+}
+
 func TestPreviewAnimationSampleValidation(t *testing.T) {
 	for _, tc := range []struct {
 		input string

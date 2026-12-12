@@ -31,13 +31,14 @@ type previewSessionReport struct {
 
 type previewSessionRequest struct {
 	previewAnimation
-	Directory string `json:"directory"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
-	Node      string `json:"node"`
-	Slot      int    `json:"slot"`
-	Image     bool   `json:"image"`
-	Crop      bool   `json:"crop"`
+	CaptureNode string `json:"captureNode,omitempty"`
+	Directory   string `json:"directory"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	Node        string `json:"node"`
+	Slot        int    `json:"slot"`
+	Image       bool   `json:"image"`
+	Crop        bool   `json:"crop"`
 }
 
 func (s *previewSession) start(executable string, width, height int) error {

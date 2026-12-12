@@ -400,6 +400,37 @@ upipe preview-batch --config visual-check.json --output-dir artifacts/visual-run
 
 默认单项失败后继续执行。每项记录其退出码，`--timeout` 按单项捕获计时。任一项失败或超出差异阈值时批次返回 `20`，取消返回 `22`，无失败返回 `0`。完整汇总写入 `report.json`，也可从 `--json` 的 `data` 或 `error.data` 读取。
 
+#### 按分辨率对照 UI 全图和节点
+
+CLI v0.7.2 支持在同一帧保留 Prefab 全图和节点截图。请用 Pipeline `0.6.0-2022.50` 或更新版本重新构建专用预览 Player。单次命令会在 `screen.png` 旁写入 `screen.node.png`，两个文件都需要使用新路径。
+
+```powershell
+upipe preview --player-exe Builds/Preview.exe --bundle-dir bundles/Menu --width 640 --height 360 --capture-node /Panel/Title --output-path artifacts/screen.png --json
+upipe preview-batch --config ui-check.json --output-dir artifacts/ui-01 --reuse-player --html --json
+```
+
+在 `ui-check.json` 里按分辨率指定基线。首次采集可以省略两类基线，确认截图后再把它们用于后续对照。
+
+```json
+{
+  "playerExe": "Builds/Preview.exe",
+  "cases": [{
+    "id": "menu",
+    "bundleDir": "bundles/Menu",
+    "captureNode": "/Panel/Title",
+    "resolutions": [
+      {"width":640,"height":360,"baseline":"baselines/wide.png","nodeBaseline":"baselines/wide.node.png"},
+      {"width":480,"height":800,"baseline":"baselines/tall.png","nodeBaseline":"baselines/tall.node.png"}
+    ]
+  }]
+}
+```
+
+- 路径从 Prefab 根的子节点开始。目标须为 Canvas 下激活的 RectTransform。截图保留遮罩、遮挡和背景，按投影外接矩形裁到画面内。读 `nodeCapture.bounds` 获取相对全图左上角的像素坐标和尺寸。
+- `resolutions` 按清单顺序生成 `menu-640x360` 等独立用例。宽高范围均为 64–4096，展开后的 ID 需唯一且不超过 64 字符。使用数组时，宽高与基线均放在每个分辨率内。原有单尺寸写法仍然有效。
+- 报告按 `comparisons[].image` 区分 `preview` 和 `node`，分别应用同一用例的容差。节点仅在对应基线存在时参与比较。场景替换请继续使用 `--node`，不能与 `--capture-node` 合用。
+- 屏幕空间 Canvas 在临时副本中绑定预览相机。目标尺寸控制渲染纹理和 Canvas 布局，读取宿主窗口 `Screen.width` 的业务脚本、刘海安全区和真机 DPI 仍需单独验证。
+
 #### 按秒采样 Prefab 动画
 
 CLI v0.7.1 支持在专用预览 Player 上直接采样 AnimationClip。用 Pipeline `0.6.0-2022.49` 或更新版本重建 Player，按 Prefab 的原有打包流程带上 Animator Controller 或旧版 Animation 引用的动画。

@@ -28,6 +28,7 @@ namespace Unity.Pipeline.Preview
         public bool imageReplacement;
         public bool previewSession;
         public bool animationSampling;
+        public bool prefabNodeCapture;
         public string bundle;
         public string[] dependencies;
 
@@ -175,6 +176,7 @@ namespace Unity.Pipeline.Preview
             public bool image = false;
             public bool crop = false;
             public string clip = "";
+            public string captureNode = "";
             public float time = 0;
         }
 
@@ -422,7 +424,25 @@ namespace Unity.Pipeline.Preview
                 light.enabled = false;
             try
             {
-                var pixels = Capture(camera, result.width, result.height, urp, urp && rootCanvases.Length > 0);
+                Action<Texture2D> saveNode = null;
+                if (!string.IsNullOrEmpty(job.captureNode))
+                {
+                    result.stage = "captureNode";
+                    var target = FindNode(clone.transform.Cast<Transform>(), job.captureNode);
+                    var rect = target.transform as RectTransform;
+                    var canvas = target.GetComponentInParent<Canvas>()?.rootCanvas;
+                    if (rect == null || !target.activeInHierarchy || canvas == null || !canvas.isActiveAndEnabled)
+                        throw new InvalidOperationException("Expected an active RectTransform under a Canvas: " + job.captureNode);
+                    saveNode = texture =>
+                    {
+                        // Project while the requested render target is still bound. Use the
+                        // same readback as the full frame to preserve masks and occlusion.
+                        var region = ImagePixelBounds(rect, canvas, camera, result.width, result.height, true);
+                        File.WriteAllBytes(Path.Combine(output, "node.png"), EncodeCrop(texture, region));
+                        WriteCrop(output, region, result.height);
+                    };
+                }
+                var pixels = Capture(camera, result.width, result.height, urp, urp && rootCanvases.Length > 0, saveNode: saveNode);
                 File.WriteAllBytes(Path.Combine(output, "preview.png"), pixels);
             }
             finally
@@ -679,7 +699,7 @@ namespace Unity.Pipeline.Preview
             }
         }
 
-        private static RectInt ImagePixelBounds(RectTransform image, Canvas canvas, Camera hostCamera, int width, int height)
+        private static RectInt ImagePixelBounds(RectTransform image, Canvas canvas, Camera hostCamera, int width, int height, bool snap = false)
         {
             var corners = new Vector3[4];
             image.GetWorldCorners(corners);
@@ -698,6 +718,12 @@ namespace Unity.Pipeline.Preview
                         throw new InvalidOperationException("The UGUI Image crosses the back of its render camera");
                     point.x = (viewport.x + point.x * viewport.width) * width;
                     point.y = (viewport.y + point.y * viewport.height) * height;
+                }
+                if (snap)
+                {
+                    // Avoid a one-pixel drift when an integer edge is projected through floats.
+                    if (Mathf.Abs(point.x - Mathf.Round(point.x)) < 0.001f) point.x = Mathf.Round(point.x);
+                    if (Mathf.Abs(point.y - Mathf.Round(point.y)) < 0.001f) point.y = Mathf.Round(point.y);
                 }
                 min = Vector2.Min(min, point);
                 max = Vector2.Max(max, point);
@@ -722,12 +748,14 @@ namespace Unity.Pipeline.Preview
             throw new InvalidOperationException(failure);
         }
 
-        private static GameObject FindNode(Scene host, string path)
+        private static GameObject FindNode(Scene host, string path) =>
+            FindNode(host.GetRootGameObjects().Select(root => root.transform), path);
+
+        private static GameObject FindNode(IEnumerable<Transform> siblings, string path)
         {
             var parts = path.Split('/');
             if (parts.Length < 2 || parts[0] != "" || parts.Skip(1).Any(string.IsNullOrEmpty))
                 throw new ArgumentException("Expected an absolute node path such as /Stage/Target");
-            var siblings = host.GetRootGameObjects().Select(root => root.transform);
             Transform current = null;
             foreach (var part in parts.Skip(1))
             {
@@ -772,10 +800,13 @@ namespace Unity.Pipeline.Preview
             File.WriteAllBytes(Path.Combine(output, "before.png"), before);
             File.WriteAllBytes(Path.Combine(output, "preview.png"), after);
             if (pixelRegion != null)
-            {
-                var receipt = new ImageCrop { x = crop.x, y = result.height - crop.yMax, width = crop.width, height = crop.height };
-                File.WriteAllText(Path.Combine(output, "crop.json"), JsonUtility.ToJson(receipt));
-            }
+                WriteCrop(output, crop, result.height);
+        }
+
+        private static void WriteCrop(string output, RectInt crop, int height)
+        {
+            var receipt = new ImageCrop { x = crop.x, y = height - crop.yMax, width = crop.width, height = crop.height };
+            File.WriteAllText(Path.Combine(output, "crop.json"), JsonUtility.ToJson(receipt));
         }
 
         private static GameObject CreateRoot(string name, Scene scene, int layer = PreviewLayer)
@@ -857,7 +888,7 @@ namespace Unity.Pipeline.Preview
         }
 
         private static byte[] Capture(Camera camera, int width, int height, bool urp = false, bool refreshCanvases = false,
-            Func<RectInt> pixelRegion = null)
+            Func<RectInt> pixelRegion = null, Action<Texture2D> saveNode = null)
         {
             var target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
             var previous = RenderTexture.active;
@@ -893,6 +924,7 @@ namespace Unity.Pipeline.Preview
                 var region = pixelRegion?.Invoke();
                 pixels = new Texture2D(width, height, TextureFormat.RGB24, false);
                 pixels.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                saveNode?.Invoke(pixels);
                 return region.HasValue ? EncodeCrop(pixels, region.Value) : ImageConversion.EncodeToPNG(pixels);
             }
             finally

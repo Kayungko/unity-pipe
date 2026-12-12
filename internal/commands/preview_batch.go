@@ -25,20 +25,31 @@ type previewBatchConfig struct {
 	Cases       []previewBatchCase `json:"cases"`
 }
 
+type previewResolution struct {
+	Width          int    `json:"width"`
+	Height         int    `json:"height"`
+	Baseline       string `json:"baseline,omitempty"`
+	NodeBaseline   string `json:"nodeBaseline,omitempty"`
+	BeforeBaseline string `json:"beforeBaseline,omitempty"`
+}
+
 type previewBatchCase struct {
 	previewAnimation
-	ID               string `json:"id"`
-	BundleDir        string `json:"bundleDir"`
-	Baseline         string `json:"baseline,omitempty"`
-	BeforeBaseline   string `json:"beforeBaseline,omitempty"`
-	Node             string `json:"node,omitempty"`
-	Component        string `json:"component,omitempty"`
-	CropToNode       bool   `json:"cropToNode,omitempty"`
-	Width            int    `json:"width,omitempty"`
-	Height           int    `json:"height,omitempty"`
-	MaterialSlot     int    `json:"materialSlot,omitempty"`
-	ChannelTolerance int    `json:"channelTolerance,omitempty"`
-	MaxChangedPixels int    `json:"maxChangedPixels,omitempty"`
+	Resolutions      []previewResolution `json:"resolutions,omitempty"`
+	CaptureNode      string              `json:"captureNode,omitempty"`
+	NodeBaseline     string              `json:"nodeBaseline,omitempty"`
+	ID               string              `json:"id"`
+	BundleDir        string              `json:"bundleDir"`
+	Baseline         string              `json:"baseline,omitempty"`
+	BeforeBaseline   string              `json:"beforeBaseline,omitempty"`
+	Node             string              `json:"node,omitempty"`
+	Component        string              `json:"component,omitempty"`
+	CropToNode       bool                `json:"cropToNode,omitempty"`
+	Width            int                 `json:"width,omitempty"`
+	Height           int                 `json:"height,omitempty"`
+	MaterialSlot     int                 `json:"materialSlot,omitempty"`
+	ChannelTolerance int                 `json:"channelTolerance,omitempty"`
+	MaxChangedPixels int                 `json:"maxChangedPixels,omitempty"`
 }
 
 type previewBatchReport struct {
@@ -50,6 +61,8 @@ type previewBatchReport struct {
 }
 
 type previewBatchCaseReport struct {
+	Width       int                `json:"width,omitempty"`
+	Height      int                `json:"height,omitempty"`
 	ID          string             `json:"id"`
 	Status      string             `json:"status"`
 	ExitCode    *int               `json:"exitCode,omitempty"`
@@ -67,7 +80,7 @@ func PreviewBatchCommand() SubCommand {
 		Synopsis: "capture and compare multiple Unity previews from a JSON manifest",
 		Run: func(rt *Runtime, args []string) (any, error) {
 			fs := newFlagSet("upipe preview-batch")
-			config := fs.String("config", "", "JSON file defining a preview Player and its cases")
+			config := fs.String("config", "", "JSON manifest of playerExe and cases with optional resolutions, captureNode and nodeBaseline")
 			output := fs.String("output-dir", "", "new directory for images, diffs, logs and report.json")
 			html := fs.Bool("html", false, "write an offline HTML report with before, after and difference images")
 			reuse := fs.Bool("reuse-player", false, "reuse one compatible preview Player for this batch and stop it on exit")
@@ -140,6 +153,10 @@ func readPreviewBatch(path, output string) (previewBatchConfig, error) {
 		return filepath.Join(base, input)
 	}
 	spec.PlayerExe = resolve(spec.PlayerExe)
+	spec.Cases, err = expandPreviewCases(spec.Cases)
+	if err != nil {
+		return spec, err
+	}
 	seen := make(map[string]bool)
 	for i := range spec.Cases {
 		item := &spec.Cases[i]
@@ -159,7 +176,8 @@ func readPreviewBatch(path, output string) (previewBatchConfig, error) {
 		}
 		item.BundleDir = resolve(item.BundleDir)
 		item.Baseline, item.BeforeBaseline = resolve(item.Baseline), resolve(item.BeforeBaseline)
-		for _, baseline := range []string{item.Baseline, item.BeforeBaseline} {
+		item.NodeBaseline = resolve(item.NodeBaseline)
+		for _, baseline := range []string{item.Baseline, item.BeforeBaseline, item.NodeBaseline} {
 			if baseline == "" {
 				continue
 			}
@@ -172,7 +190,44 @@ func readPreviewBatch(path, output string) (previewBatchConfig, error) {
 	return spec, nil
 }
 
+// Expand before validating paths and IDs so collisions with manually named
+// cases are caught before creating output or starting a Player.
+func expandPreviewCases(cases []previewBatchCase) ([]previewBatchCase, error) {
+	var expanded []previewBatchCase
+	for _, item := range cases {
+		if item.Resolutions == nil {
+			expanded = append(expanded, item)
+			continue
+		}
+		if len(item.Resolutions) == 0 || item.Width != 0 || item.Height != 0 ||
+			item.Baseline != "" || item.BeforeBaseline != "" || item.NodeBaseline != "" {
+			return nil, fmt.Errorf("case %s: supply dimensions and baselines inside a nonempty resolutions array only", item.ID)
+		}
+		if !previewCaseID.MatchString(item.ID) {
+			return nil, fmt.Errorf("invalid case id %q", item.ID)
+		}
+		for _, size := range item.Resolutions {
+			if !validPreviewSize(size.Width, size.Height) {
+				return nil, fmt.Errorf("case %s: each resolution needs width and height from 64 to 4096", item.ID)
+			}
+			row := item
+			row.Resolutions = nil
+			row.ID = fmt.Sprintf("%s-%dx%d", item.ID, size.Width, size.Height)
+			row.Width, row.Height = size.Width, size.Height
+			row.Baseline, row.BeforeBaseline, row.NodeBaseline = size.Baseline, size.BeforeBaseline, size.NodeBaseline
+			expanded = append(expanded, row)
+		}
+	}
+	return expanded, nil
+}
+
 func (item previewBatchCase) validate() error {
+	if err := validateCaptureNode(item.CaptureNode, item.Node); err != nil {
+		return err
+	}
+	if item.NodeBaseline != "" && item.CaptureNode == "" {
+		return errors.New("nodeBaseline requires captureNode")
+	}
 	if err := item.previewAnimation.validate(item.Node); err != nil {
 		return err
 	}
@@ -200,7 +255,7 @@ func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory str
 	report := previewBatchReport{ReportPath: filepath.Join(directory, "report.json"),
 		Cases: make([]previewBatchCaseReport, len(spec.Cases))}
 	for i, item := range spec.Cases {
-		report.Cases[i] = previewBatchCaseReport{ID: item.ID, Status: "not_run", Comparisons: []previewImageDiff{}}
+		report.Cases[i] = previewBatchCaseReport{ID: item.ID, Width: item.Width, Height: item.Height, Status: "not_run", Comparisons: []previewImageDiff{}}
 	}
 	var session *previewSession
 	if spec.reusePlayer {
@@ -281,6 +336,7 @@ func runPreviewBatchCase(ctx context.Context, executable, directory string, budg
 	image := filepath.Join(directory, "preview.png")
 	replacement := previewReplacement{Node: item.Node, MaterialSlot: item.MaterialSlot, Image: item.Component == "image", CropToNode: item.CropToNode}
 	replacement.previewAnimation = item.previewAnimation
+	replacement.CaptureNode = item.CaptureNode
 	if item.Node != "" {
 		replacement.BeforePath = filepath.Join(directory, "before.png")
 	}
@@ -300,9 +356,13 @@ func runPreviewBatchCase(ctx context.Context, executable, directory string, budg
 		row.Change = &change
 	}
 
-	targets := []struct{ image, actual, baseline string }{
+	type comparisonTarget struct{ image, actual, baseline string }
+	targets := []comparisonTarget{
 		{"before", capture.BeforeImagePath, item.BeforeBaseline},
 		{"preview", capture.ImagePath, item.Baseline},
+	}
+	if capture.NodeCapture != nil {
+		targets = append(targets, comparisonTarget{"node", capture.NodeCapture.ImagePath, item.NodeBaseline})
 	}
 	row.Status = "captured"
 	different := false

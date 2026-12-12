@@ -39,6 +39,7 @@ func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 		{"preview-batch", "html", "boolean", false, false},
 		{"preview-batch", "reuse-player", "boolean", false, false},
 		{"preview", "clip", "string", "", false},
+		{"preview", "capture-node", "string", "", false},
 		{"preview", "time", "number", float64(0), false},
 		{"run -- preview-pack", "asset", "string", "", true},
 	} {

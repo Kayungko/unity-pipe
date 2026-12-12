@@ -58,6 +58,7 @@ type previewMetadata struct {
 	ImageReplacement  bool   `json:"imageReplacement"`
 	PreviewSession    bool   `json:"previewSession"`
 	AnimationSampling bool   `json:"animationSampling"`
+	PrefabNodeCapture bool   `json:"prefabNodeCapture"`
 }
 
 type previewAnimation struct {
@@ -84,6 +85,7 @@ type previewSample struct {
 
 type previewReplacement struct {
 	previewAnimation
+	CaptureNode  string
 	Node         string
 	BeforePath   string
 	MaterialSlot int
@@ -98,17 +100,24 @@ type previewCrop struct {
 	Height int `json:"height"`
 }
 
+type previewNodeCapture struct {
+	Path      string      `json:"path"`
+	ImagePath string      `json:"imagePath"`
+	Bounds    previewCrop `json:"bounds"`
+}
+
 type previewResult struct {
-	LogFile         string          `json:"logFile,omitempty"`
-	Stage           string          `json:"stage"`
-	PlayerPID       int             `json:"playerPid,omitempty"`
-	SessionRequest  int             `json:"sessionRequest,omitempty"`
-	PlayerExitCode  *int            `json:"playerExitCode,omitempty"`
-	ImagePath       string          `json:"imagePath,omitempty"`
-	BeforeImagePath string          `json:"beforeImagePath,omitempty"`
-	Crop            *previewCrop    `json:"crop,omitempty"`
-	Sample          *previewSample  `json:"sample,omitempty"`
-	Result          json.RawMessage `json:"result,omitempty"`
+	NodeCapture     *previewNodeCapture `json:"nodeCapture,omitempty"`
+	LogFile         string              `json:"logFile,omitempty"`
+	Stage           string              `json:"stage"`
+	PlayerPID       int                 `json:"playerPid,omitempty"`
+	SessionRequest  int                 `json:"sessionRequest,omitempty"`
+	PlayerExitCode  *int                `json:"playerExitCode,omitempty"`
+	ImagePath       string              `json:"imagePath,omitempty"`
+	BeforeImagePath string              `json:"beforeImagePath,omitempty"`
+	Crop            *previewCrop        `json:"crop,omitempty"`
+	Sample          *previewSample      `json:"sample,omitempty"`
+	Result          json.RawMessage     `json:"result,omitempty"`
 }
 
 func PreviewCommand() SubCommand {
@@ -123,6 +132,7 @@ func PreviewCommand() SubCommand {
 			clip := fs.String("clip", "", "exact animation clip name on a Prefab (requires --time)")
 			seconds := fs.Float64("time", 0, "sample time in seconds from zero through the clip duration (requires --clip)")
 			node := fs.String("node", "", "absolute scene hierarchy path for replacement (e.g. /Stage/Target)")
+			captureNode := fs.String("capture-node", "", "also save a Prefab UI node (e.g. /Panel/Title) as <output-stem>.node.png")
 			before := fs.String("before-path", "", "new PNG path for the scene before replacement")
 			slot := fs.Int("material-slot", 0, "zero-based Renderer material slot")
 			component := fs.String("component", "", "use image to target a UGUI Image")
@@ -154,6 +164,10 @@ func PreviewCommand() SubCommand {
 			}
 			replacement := previewReplacement{Node: *node, BeforePath: *before, MaterialSlot: *slot, Image: *component == "image", CropToNode: *cropToNode}
 			replacement.Clip = *clip
+			replacement.CaptureNode = *captureNode
+			if err := validateCaptureNode(*captureNode, *node); err != nil {
+				return nil, usageErr("preview: " + err.Error())
+			}
 			clipSet := false
 			fs.Visit(func(f *flag.Flag) {
 				if f.Name == "clip" {
@@ -176,6 +190,13 @@ func PreviewCommand() SubCommand {
 
 func validPreviewSize(width, height int) bool {
 	return width >= 64 && width <= 4096 && height >= 64 && height <= 4096
+}
+
+func validateCaptureNode(path, replacement string) error {
+	if path != "" && (!validPreviewNode(path) || replacement != "") {
+		return errors.New("captureNode needs a Prefab path such as /Panel/Title without a replacement node")
+	}
+	return nil
 }
 
 func validPreviewNode(node string) bool {
@@ -263,6 +284,20 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 	if log == "" {
 		log = image + ".player.log"
 	}
+	var nodeImage string
+	if replacement.CaptureNode != "" {
+		if !host.PrefabNodeCapture {
+			return failed("preview Player does not support Prefab node capture; rebuild it with Pipeline 0.6.0-2022.50 or later")
+		}
+		nodeImage = strings.TrimSuffix(image, filepath.Ext(image)) + ".node.png"
+		logPath, err := filepath.Abs(log)
+		if err != nil || strings.EqualFold(logPath, nodeImage) || strings.EqualFold(logPath, image) {
+			return out, usageErr("preview: the Player log needs a separate path")
+		}
+		if _, err := os.Lstat(nodeImage); !os.IsNotExist(err) {
+			return failed("node PNG output path must be new")
+		}
+	}
 	if replacement.Node != "" {
 		before, err := filepath.Abs(replacement.BeforePath)
 		if err != nil || !strings.EqualFold(filepath.Ext(before), ".png") || strings.EqualFold(before, image) {
@@ -289,6 +324,7 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 		Directory: bundle, Width: width, Height: height, Node: replacement.Node,
 		Slot: replacement.MaterialSlot, Image: replacement.Image, Crop: replacement.CropToNode,
 		previewAnimation: replacement.previewAnimation,
+		CaptureNode:      replacement.CaptureNode,
 	}
 	if session != nil {
 		staging, err = session.capture(ctx, executable, job, &out)
@@ -306,9 +342,9 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 			return failed("could not create staging directory: " + err.Error())
 		}
 		defer os.RemoveAll(staging)
-		if replacement.Time != nil {
+		if replacement.Time != nil || replacement.CaptureNode != "" {
 			if err := os.WriteFile(filepath.Join(staging, "request.json"), mustMarshal(job), 0600); err != nil {
-				return failed("could not stage animation sample: " + err.Error())
+				return failed("could not stage preview request: " + err.Error())
 			}
 		}
 
@@ -423,7 +459,25 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 			return failed(err.Error())
 		}
 	}
+	if nodeImage != "" {
+		bounds, err := readPreviewCrop(staging, width, height)
+		if err != nil {
+			return failed(err.Error())
+		}
+		nodePixels, err := readPreviewPNG(staging, "node.png", bounds.Width, bounds.Height)
+		if err != nil {
+			return failed(err.Error())
+		}
+		if err := writePreviewPNG(nodeImage, nodePixels); err != nil {
+			return failed(err.Error())
+		}
+		out.NodeCapture = &previewNodeCapture{Path: replacement.CaptureNode, ImagePath: nodeImage, Bounds: bounds}
+	}
 	if err := writePreviewPNG(image, pixels); err != nil {
+		if nodeImage != "" {
+			err = errors.Join(err, os.Remove(nodeImage))
+			out.NodeCapture = nil
+		}
 		if replacement.Node != "" {
 			err = errors.Join(err, os.Remove(replacement.BeforePath))
 		}

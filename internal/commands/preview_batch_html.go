@@ -68,6 +68,7 @@ figcaption{margin-top:.3rem}
 {{range .Cases}}
 <article>
 <h2>{{.ID}} <span class="case-status {{.Status}}">{{status .Status}}</span></h2>
+{{if .Width}}<p>{{.Width}} × {{.Height}}</p>{{end}}
 {{if .Message}}<p>{{.Message}}</p>{{end}}
 {{with .Preview}}
   {{with .Crop}}<p>裁切 {{.Width}} × {{.Height}}，左上角（{{.X}}, {{.Y}}）</p>{{end}}
@@ -78,6 +79,7 @@ figcaption{margin-top:.3rem}
 {{range .Comparisons}}
   {{$label := "预览基线"}}
   {{if eq .Image "before"}}{{$label = "替换前基线"}}{{end}}
+  {{if eq .Image "node"}}{{continue}}{{end}}
   {{with asset .BaselineImagePath}}<figure><a href="{{.}}"><img src="{{.}}" alt="{{$label}}" loading="lazy"></a><figcaption>{{$label}}</figcaption></figure>{{end}}
 {{end}}
 {{with .Preview}}
@@ -88,15 +90,31 @@ figcaption{margin-top:.3rem}
   <figure><a href="{{.}}"><img src="{{.}}" alt="{{$after}}" loading="lazy"></a><figcaption>{{$after}}</figcaption></figure>
   {{end}}
 {{end}}
+{{range .Comparisons}}{{if eq .Image "preview"}}
+  {{with asset .DiffPath}}<figure><a href="{{.}}"><img src="{{.}}" alt="预览差异" loading="lazy"></a><figcaption>预览差异</figcaption></figure>{{end}}
+{{end}}{{end}}
 {{with .Change}}
   {{with asset .DiffPath}}<figure><a href="{{.}}"><img src="{{.}}" alt="替换前后差异" loading="lazy"></a><figcaption>替换前后差异</figcaption></figure>{{end}}
 {{end}}
 </div>
+{{if and .Preview .Preview.NodeCapture}}
+<div class="images">
+{{range .Comparisons}}{{if eq .Image "node"}}
+  {{with asset .BaselineImagePath}}<figure><a href="{{.}}"><img src="{{.}}" alt="节点基线" loading="lazy"></a><figcaption>节点基线</figcaption></figure>{{end}}
+{{end}}{{end}}
+{{with .Preview.NodeCapture}}
+  <figure><a href="{{asset .ImagePath}}"><img src="{{asset .ImagePath}}" alt="节点截图" loading="lazy"></a><figcaption>{{.Path}} · {{.Bounds.Width}} × {{.Bounds.Height}}，左上角（{{.Bounds.X}}, {{.Bounds.Y}}）</figcaption></figure>
+{{end}}
+{{range .Comparisons}}{{if eq .Image "node"}}
+  {{with asset .DiffPath}}<figure><a href="{{.}}"><img src="{{.}}" alt="节点差异" loading="lazy"></a><figcaption>节点差异</figcaption></figure>{{end}}
+{{end}}{{end}}
+</div>
+{{end}}
 {{with .Change}}<p>{{.ChangedPixels}} / {{.TotalPixels}} 个像素发生变化</p>{{end}}
 {{if .Comparisons}}
 <ul>
 {{range .Comparisons}}
-<li>{{if eq .Image "before"}}替换前{{else}}预览结果{{end}}与基线对比 · {{status .Status}}
+<li>{{if eq .Image "before"}}替换前{{else if eq .Image "node"}}节点{{else}}预览结果{{end}}与基线对比 · {{status .Status}}
 {{if .TotalPixels}}（{{.ChangedPixels}} / {{.TotalPixels}} 个像素）{{end}}
 {{with asset .DiffPath}}<a href="{{.}}">差异图</a>{{end}}
 {{if .Message}} · {{.Message}}{{end}}</li>
