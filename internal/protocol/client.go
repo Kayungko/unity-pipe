@@ -1,10 +1,12 @@
 package protocol
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -369,7 +371,16 @@ func (c *PipelineClient) Exec(command string, opts ExecOptions) (*ExecResponse, 
 		if operation != "" {
 			return nil, unknownOutcome(ExitProtocol, operation, "unparseable exec response")
 		}
-		return nil, ErrProtocol(fmt.Sprintf("unparseable exec response: %v", err))
+		failure := ErrProtocol(fmt.Sprintf("unparseable exec response: %v", err))
+		// During a domain reload Unity can close a successful HTTP response
+		// before writing the full status envelope. The streaming decoder
+		// distinguishes a short read from other JSON syntax errors.
+		if command == "recompile_status" {
+			var raw json.RawMessage
+			decodeErr := json.NewDecoder(bytes.NewReader(resp.Body)).Decode(&raw)
+			failure.incompleteRead = decodeErr == io.EOF || decodeErr == io.ErrUnexpectedEOF
+		}
+		return nil, failure
 	}
 	return &r, r.CommandError(command)
 }
@@ -446,6 +457,7 @@ func (c *PipelineClient) ExecReloadTolerant(command string, opts ExecOptions, ma
 		maxAttempts = len(ReloadLadder)
 	}
 	var lastErr *UpipeError
+	start := time.Now()
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
 			c.sleep(Backoff(attempt - 1))
@@ -455,6 +467,12 @@ func (c *PipelineClient) ExecReloadTolerant(command string, opts ExecOptions, ma
 			return r, nil
 		}
 		ue := AsUpipeError(err)
+		// An incomplete read gets only this bounded ladder. Preserve exit 30
+		// on exhaustion so Poll cannot retry a broken endpoint indefinitely.
+		if ue.incompleteRead && attempt+1 < maxAttempts &&
+			(opts.Timeout <= 0 || time.Since(start)+Backoff(attempt) < opts.Timeout) {
+			continue
+		}
 		if !reloadRetryable(ue) {
 			return nil, ue
 		}
