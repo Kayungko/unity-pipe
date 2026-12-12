@@ -1,0 +1,103 @@
+diff --git a/com.unity.pipeline/Editor/Commands/Observability/PerformanceCommands.cs b/com.unity.pipeline/Editor/Commands/Observability/PerformanceCommands.cs
+index e9be13d..2e093c6 100644
+--- a/com.unity.pipeline/Editor/Commands/Observability/PerformanceCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Observability/PerformanceCommands.cs
+@@ -311,6 +311,85 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+             };
+         }
+
++        [CliCommand("profiler_connect", "Select a Profiler target without starting a recording. Omit player_id to profile the Editor.", Effect = CommandEffect.Stateful, Tags = new[] { "observability/profiling" })]
++        public static object ConnectTarget(
++            [CliArg("player_id", "Live Player ID from profiler_targets.")] int? playerId = null,
++            [CliArg("confirm", "Allow changing the current Profiler target.")] bool confirm = false)
++        {
++            if (!confirm)
++                throw new ArgumentException("Pass confirm=true to switch Profiler targets.");
++            RequireProfilerIdle();
++            var previous = ProfilerDriver.connectedProfiler;
++            var editor = ProfilerDriver.profileEditor;
++            if (playerId.HasValue && (playerId.Value == EditorTargetId ||
++                (playerId.Value != previous && (!ProfilerDriver.GetAvailableProfilers().Contains(playerId.Value) ||
++                    !ProfilerDriver.IsIdentifierConnectable(playerId.Value)))))
++                throw new ArgumentException("Refresh profiler_targets and select a connected Player.");
++            try
++            {
++                var target = playerId ?? EditorTargetId;
++                if (ProfilerDriver.connectedProfiler != target)
++                    ProfilerDriver.connectedProfiler = target;
++                // Connecting to the Editor resets profileEditor on 2022.3. Set it after the switch.
++                ProfilerDriver.profileEditor = !playerId.HasValue;
++                if (ProfilerDriver.profileEditor == playerId.HasValue || ProfilerDriver.connectedProfiler != target)
++                    throw new InvalidOperationException("Unity did not select the requested Profiler target.");
++                return Targets();
++            }
++            catch
++            {
++                if (ProfilerDriver.connectedProfiler != previous)
++                    ProfilerDriver.connectedProfiler = previous;
++                ProfilerDriver.profileEditor = editor;
++                throw;
++            }
++        }
++
++        [CliCommand("profiler_sample", "Inspect one CPU sample and its direct children in recorded order. Percentages use inclusive times.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
++        public static object InspectSample(
++            [CliArg("frame", "Profiler frame index.", Required = true)] int? frameIndex,
++            [CliArg("sample_index", "Index from profiler_frame_paths.", Required = true)] int? sampleIndex,
++            [CliArg("thread", "Profiler thread index.")] int thread = 0,
++            [CliArg("file", "Capture filename under Library/Pipeline/Profiles.")] string file = null,
++            [CliArg("session_id", "Analysis session ID instead of a file.")] string sessionId = null,
++            [CliArg("confirm", "Allow replacing existing Profiler history.")] bool confirm = false,
++            [CliArg("offset", "Direct children to skip.")] int offset = 0,
++            [CliArg("limit", "Maximum direct children, 1 to 500.")] int limit = 100)
++        {
++            var frame = frameIndex ?? throw new ArgumentException("Provide a frame.");
++            var index = sampleIndex ?? throw new ArgumentException("Provide a sample_index.");
++            if (thread < 0 || index < 0 || offset < 0 || limit < 1 || limit > 500)
++                throw new ArgumentException("Use non-negative indices and limit 1 to 500.");
++            SelectCapture(file, sessionId, confirm);
++            ValidateFrame(frame);
++            using (var data = ProfilerDriver.GetRawFrameDataView(frame, thread))
++            {
++                if (!data.valid || index >= data.sampleCount)
++                    throw new ArgumentException("Thread or sample is outside this frame.");
++                var total = data.GetSampleTimeMs(index);
++                var self = SampleSelfTime(data, index);
++                var count = data.GetSampleChildrenCount(index);
++                var children = new List<object>();
++                var child = index + 1;
++                for (var n = 0; n < count && children.Count < limit; n++)
++                {
++                    if (n >= offset)
++                    {
++                        var duration = data.GetSampleTimeMs(child);
++                        children.Add(new { sampleIndex = child, marker = data.GetSampleName(child),
++                            totalMs = duration, selfMs = SampleSelfTime(data, child),
++                            parentPercent = total > 0 ? 100.0 * duration / total : 0.0 });
++                    }
++                    child += 1 + data.GetSampleChildrenCountRecursive(child);
++                }
++                return new { frame, threadIndex = thread, thread = data.threadName,
++                    sampleIndex = index, marker = data.GetSampleName(index), totalMs = total, selfMs = self,
++                    selfPercent = total > 0 ? 100.0 * self / total : 0.0,
++                    framePercent = data.frameTimeMs > 0 ? 100.0 * total / data.frameTimeMs : 0.0,
++                    childCount = count, offset, hasMore = offset < count - children.Count, children };
++            }
++        }
++
+         [CliCommand("profiler_record", "Record Editor or selected development Player frames to a local .data file. Poll profiler_record_status.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
+         public static object Record(
+             [CliArg("file", "File name ending in .data under Library/Pipeline/Profiles.", Required = true)] string file,
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index b8e99d3..ecc432a 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.51",
++  "version": "0.6.0-2022.52",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",
