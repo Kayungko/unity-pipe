@@ -125,14 +125,14 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
         }
 
         [CliCommand("get_serialized_fields",
-            "Read serialized fields of a component/asset. Returns each top-level field's name, type and value " +
+            "Read serialized fields of a component/asset, or just m_Name of a GameObject. Returns each top-level field's name, type and value " +
             "(object references are returned as re-usable handles). Pass 'field' to read a single SerializedProperty path. " +
             "Pass format='value' to return just the value(s) — a token-efficient read for scalars.",
             Effect = CommandEffect.ReadOnly, Tags = new[] { "scripts", "gameobjects/components" })]
         public static object GetSerializedFields(
-            [CliArg("target", "Reference to the component or asset to read (globalId/path/guid/instanceId/hierarchyPath). May be a GameObject when 'component' is given.", Required = true)] ObjectRef target,
-            [CliArg("field", "Optional single SerializedProperty path to read (e.g. 'speed' or 'items.Array.data[0]'). Omit to read all top-level fields.")] string field = null,
-            [CliArg("component", "Component type name on the target GameObject (e.g. 'Rigidbody'). Use when 'target' is a GameObject; omit when 'target' is already a component handle.")] string component = null,
+            [CliArg("target", "Reference to the component or asset to read (globalId/path/guid/instanceId/hierarchyPath). For a GameObject, omit 'component' only to read its own m_Name.", Required = true)] ObjectRef target,
+            [CliArg("field", "Single SerializedProperty path (e.g. 'speed' or 'items.Array.data[0]'). Omit to read all top-level fields of a component or asset.")] string field = null,
+            [CliArg("component", "Component type name on the target GameObject (e.g. 'Rigidbody'). Required on GameObjects except when reading their own m_Name. Omit for a component handle.")] string component = null,
             [CliArg("format", "Output shape. Omit (default) for a full descriptor per field {name,path,propertyType,isArray,arrayLength,value}; 'value' returns just the value(s): the raw value for a single 'field', or a {name: value} map for all fields.")] string format = null)
         {
             if (target == null || target.IsEmpty)
@@ -143,7 +143,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
             // descriptor form, so existing callers are unaffected.
             var valueOnly = string.Equals(format, "value", StringComparison.OrdinalIgnoreCase);
 
-            var obj = ResolveSerializable(target, component);
+            var obj = ResolveSerializable(target, component, allowGameObjectNameRead: field == "m_Name");
             var so = new SerializedObject(obj);
 
             if (!string.IsNullOrWhiteSpace(field))
@@ -204,14 +204,14 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
         ///     same-type components are an error that lists each instanceId so the agent can re-address
         ///     by instanceId; zero matches is a clear error.
         ///
-        /// A GameObject with no <paramref name="component"/> is rejected (a GameObject's "fields" are
-        /// its components), with a hint to pass --component or a specific component handle.
+        /// A GameObject requires a component selector except for an explicit read of its own m_Name.
+        /// Write callers always use the default, which requires a component.
         ///
         /// This mirrors <see cref="ComponentCommands.ResolveComponent"/>'s GO-path+type pattern, but
         /// deliberately errors on MULTIPLE matches (that helper returns the first) so a set/get never
         /// silently targets the wrong instance.
         /// </summary>
-        private static Object ResolveSerializable(ObjectRef target, string component = null)
+        private static Object ResolveSerializable(ObjectRef target, string component = null, bool allowGameObjectNameRead = false)
         {
             if (!ObjectResolver.TryResolve(target, out var obj, out var error))
                 throw new ArgumentException($"Could not resolve target: {error}");
@@ -236,6 +236,9 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
 
             if (obj is GameObject go)
             {
+                if (allowGameObjectNameRead && string.IsNullOrWhiteSpace(component))
+                    return go;
+
                 if (string.IsNullOrWhiteSpace(component))
                     throw new ArgumentException(
                         $"Target '{target}' is a GameObject. Pass --component <TypeName> to pick a component on it, " +

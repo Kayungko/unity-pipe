@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System;
 using System.Collections;
 using NUnit.Framework;
@@ -678,4 +679,43 @@ namespace Unity.Pipeline.Tests.Editor.Scripts
         [SerializeField] private int m_Value;
         public int Value => m_Value;
     }
+
+    class GameObjectNameTests
+    {
+        private GameObject m_Target;
+        private ObjectRef m_Handle;
+
+        [SetUp]
+        public void SetUp()
+        {
+            m_Target = new GameObject("Name Probe");
+            m_Handle = new ObjectRef { InstanceId = PipelineUtils.GetObjectId(m_Target) };
+        }
+
+        [TearDown]
+        public void TearDown() => Object.DestroyImmediate(m_Target);
+
+        [Test]
+        public void ReadNameWithoutComponent()
+        {
+            var descriptor = Newtonsoft.Json.Linq.JObject.FromObject(
+                SerializedFieldCommands.GetSerializedFields(m_Handle, "m_Name"));
+            Assert.AreEqual("GameObject", (string)descriptor["type"]);
+            Assert.AreEqual(m_Target.name, (string)descriptor["fields"][0]["value"]);
+            Assert.AreEqual(m_Target.name,
+                SerializedFieldCommands.GetSerializedFields(m_Handle, "m_Name", format: "value"));
+        }
+
+        [Test]
+        public void NameReadDoesNotBypassComponentOrWriteChecks()
+        {
+            Assert.Throws<ArgumentException>(() => SerializedFieldCommands.GetSerializedFields(m_Handle));
+            Assert.Throws<ArgumentException>(() => SerializedFieldCommands.GetSerializedFields(m_Handle, "m_IsActive"));
+            Assert.Throws<ArgumentException>(() => SerializedFieldCommands.GetSerializedFields(m_Handle, "m_Name", "BoxCollider"));
+            Assert.Throws<ArgumentException>(() => SerializedFieldCommands.SetSerializedField(
+                m_Handle, "m_Name", new Newtonsoft.Json.Linq.JValue("Changed")));
+            Assert.AreEqual("Name Probe", m_Target.name);
+        }
+    }
 }
+#endif
