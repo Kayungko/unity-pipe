@@ -8,7 +8,12 @@
 
 - **文档维护迭代（过时引用与漏登记项清理，无代码改动）**：README「文档」区与目录树补录 `docs/RECIPES.md` / `docs/BACKLOG.md`（两者实际存在但从未登记），升级示例版本跟进 v0.1.12；ARCHITECTURE.md 残留的 0.5 时代"5 处改动 × 9 文件"适配规模描述更正为双层补丁体系（与 package/ADAPTATION-2022.md 对齐）；LICENSE-NOTES.md 的包来源基线同步至 0.6.0-exp.1（rev `27af91a9`）并注明兼容层 + 演进层两类修改；CLAUDE.md 规则模板及技能/规则/迁移文档中 6 处 `§13` 引用统一为 `6.4`——全局 CLAUDE.md 已重构为与 AGENTS.md 1:1 镜像的章节结构，两侧模板编号至此对齐（行为面影响：`--apply-rules` / `--upgrade-rules` 渲染的规则块标题由 `## 13.` 变为 `### 6.4`，与 AGENTS.md 侧一致）；BACKLOG 勾销两项实际已完成条目（README 0.5 残留、CHANGELOG compare 链接）。
 
-## [0.4.9] - 本地候选
+## [0.5.0] - 本地候选
+
+- Pipeline `0.6.0-2022.40` 恢复可选 Input System 引用，修复 Unity 2022 启用新输入后编译失败。Play Mode 和开发 Player 可发现并执行 `simulate_key`、`simulate_pointer`，命令标记为有状态操作。
+- Edit Mode、Legacy、设备不可用和非法输入通过原有 JSON 错误信封返回退出码 20。成功仅表示输入事件已注入。
+
+## [0.4.9] - 已发布
 
 - Pipeline `0.6.0-2022.39` 修复域重载后资产导入进程把正在执行的构建误标为 `interrupted` 的问题。CLI 只提交一次，继续按原构建 ID 读取最终报告。
 

@@ -39,15 +39,37 @@ namespace Unity.Pipeline.Tests.Editor
             Assert.IsFalse(keyboard.aKey.isPressed, "key should be released after an 'up' action");
         }
 
-        [Test]
-        public void SimulateKey_UnknownKey_Fails()
+        [TestCase("NotARealKey")]
+        [TestCase("9999")]
+        [TestCase("A,B")]
+        [TestCase("None")]
+        public void SimulateKey_UnknownKey_Fails(string key)
         {
             InputSystem.AddDevice<Keyboard>();
 
-            var result = RuntimeInputCommand.SimulateKey("NotARealKey", "down");
+            var result = RuntimeInputCommand.SimulateKey(key, "down");
 
             Assert.IsFalse(result.Success);
             Assert.IsNotNull(result.Error);
+        }
+
+        [Test]
+        public void DisabledDevices_RejectInput()
+        {
+            InputSystem.DisableDevice(InputSystem.AddDevice<Keyboard>());
+            InputSystem.DisableDevice(InputSystem.AddDevice<Mouse>());
+            Assert.IsFalse(RuntimeInputCommand.SimulateKey("A").Success);
+            Assert.IsFalse(RuntimeInputCommand.SimulatePointer(1, 2).Success);
+        }
+
+        [Test]
+        public void SimulatePointer_InvalidInput_DoesNotMoveMouse()
+        {
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var before = mouse.position.ReadValue();
+            Assert.IsFalse(RuntimeInputCommand.SimulatePointer(float.NaN, 2).Success);
+            Assert.IsFalse(RuntimeInputCommand.SimulatePointer(2, 3, "click", "bad").Success);
+            Assert.AreEqual(before, mouse.position.ReadValue());
         }
 
         [Test]

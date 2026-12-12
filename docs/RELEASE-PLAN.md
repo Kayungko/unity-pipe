@@ -9,11 +9,44 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | **v0.2 · AI 驱动本地开发** | 命令清单、Skill 安装、Editor 启动与连接、脚本编译、测试和本地构建。 [官方命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands) | 在干净的 Windows 环境中，用发布包安装 Skill、连接或启动指定工程。修改 C# 后能一键编译、读取编译诊断、接续异步测试、构建并启动 Player。归档 JSON、NUnit、Editor 和 Player 日志，复验失败后能恢复。 |
 | **v0.3 · 资产制作与视觉验收** | `.unitypackage` 内容查看、导出与导入，以及 Scene Preview 的预览体验。Unity 2022.3 使用本地预览 Player。 [官方资产命令](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands) · [官方 Scene Preview](https://discussions.unity.com/t/unity-pipeline-1-0-0-pre-1-is-out/1741564) | 用一个含嵌套 Prefab 与 UGUI 的样例跑通资产包检查、导出、导入隔离工程、修改并保存重载、前后截图和离线报告。核对跨工程 GUID、依赖引用、画面变化和报告可移植性。 |
 | **v0.4 · 运行时问题诊断** | Profiler 捕获分析、慢帧定位、热点调用链和 GC 分配诊断。复用已有的内存快照能力。 [官方性能诊断](https://discussions.unity.com/t/unity-pipeline-1-0-0-pre-1-is-out/1741564) | 用含可重复卡顿的 Windows IL2CPP 开发 Player，从捕获定位具体慢帧及相关调用或分配，修复后重跑同一场景并对照两次记录。报告保留帧号、样本及指标，区分缺测和实际零值。 |
-| **v1.0 · 团队可长期使用** | 本地工具的安装升级、稳定的 CLI 契约、AI 上手和 CI 自动化。 [官方本地工具说明](https://docs.unity.com/en-us/unity-production-pipeline/local-tools-cli) | 在干净 Windows 环境和实际 CI Runner 上用同一发布包跑通前三个阶段。验收从旧版升级、失败后恢复、证据可追溯，以及既有 Git / P4 工作流兼容。发布已实测的 Unity 版本、平台组合和支持范围。 |
+| **v0.5 · 运行时自动化** | [运行时输入和状态](https://docs.unity3d.com/Packages/com.unity.pipeline@1.0/manual/commands/runtime.html) | 在 Editor Play Mode 和 Windows IL2CPP 开发包中操作游戏，等待结果、验证 UI 状态并归档失败现场。 |
+| **v0.6 · AI 接口** | [命令分组、参数、效果和结果](https://docs.unity3d.com/Packages/com.unity.pipeline@1.0/manual/creating-commands.html) | 新会话能按目录识别 Editor 和 Player 能力、参数、读写效果及失败原因。内置命令逐个核对效果，旧名称、数字枚举语义和退出码保持兼容。 |
+| **v0.7 · 资产实时预览** | 本地连续预览和 UI 对照 | 同一个预览 Player 连续加载不同版本的资产，核对动画时点、多分辨率、截图差异、源资产哈希及退出回收。 |
+| **v0.8 · 连续工作流** | 等待、文件监听和 CI | 保存后串行编译、测试、预览和构建。按原 ID 接续等待，超时和重连不重发写操作，失败后修复可续跑。 |
+| **v0.9 · 整体回归** | 跨阶段联测 | 同一对候选包完成下列八组验收，保留已知限制和可重复的样例。 |
+| **v1.0 RC → 正式版** | [本地工具安装升级](https://docs.unity.com/en-us/unity-production-pipeline/local-tools-cli)与团队交付 | 干净 Windows 和真实自托管 Runner 分别出具证据。锁定候选包、提交和 SHA256，列明平台、Unity 版本、输入后端和已验证能力。 |
 
 选择补丁版内容时，优先处理当前里程碑缺少的能力、影响使用的回归和待验收的路径。补丁号和交付顺序按实际进展确定，里程碑以完成标准为准。GPU 计数器继续暂缓，恢复前先验证开发 Player 能稳定采样，并核对计量单位、零值和缺测。Project Service 云端预览和云构建单独评估。Unity 验收使用隔离工程，按 `AGENTS.md` 归档与清理，SGAME 保持现状。
 
-### 当前进度与 v0.3 开发顺序
+### 当前基线与下一阶段
+
+[v0.4.9](https://github.com/Kayungko/unity-pipe/releases/tag/v0.4.9) 已发布，包含 v0.4.6 至 v0.4.9 的 Player 复跑、CI 截图、增量安装和构建状态修复。标签 `4887ec4` 比验收提交 `b33fea1` 多一项测试修正。UPM 版本为 `0.6.0-2022.39`。CLI 三平台 CI 和 11 个附件回下载已核对。真实 Unity Runner 仍待验收。
+
+小版本顺序可随实测调整。优先级和完成条件如下。
+
+| 顺序 | 内容 | 验收标准 |
+| --- | --- | --- |
+| v0.5.0 | Input System 可选依赖和真实输入 | Legacy 无依赖可编译，输入不可用时明确失败。新输入和 Both 在 Play Mode 和 Windows IL2CPP 开发 Player 验证键盘、鼠标、UGUI 回调、禁用和遮挡。记录未覆盖组合。禁止直接调用按钮事件替代输入。 |
+| v0.5.1 | 运行时节点查询 | 回读层级、活跃状态、组件、文本，同名节点能区分。 |
+| v0.5.2 | 按节点交互 | 验证 Overlay、Camera 和嵌套 Canvas 下 Button、Toggle、Slider、InputField 的实际状态变化，识别遮挡与不可交互。 |
+| v0.5.3 | 条件等待 | 节点出现、消失、文本和场景变化，覆盖超时、取消和断连。 |
+| v0.5.4 | 操作序列 | 复跑点击、输入、等待和断言。失败时给出步骤编号，已执行输入不自动重发。 |
+| v0.5.5 | 运行报告 | 归档每步结果、截图和日志，在另一目录离线复核失败现场。 |
+
+并行候选为 CPU 样本子调用与耗时占比、独立 Profiler 目标连接，以及 Method Reload 在 IL2CPP 下的保留配置。多人编排、Unity 6 原生 Build Profile、云端 Project Service 和 Hub 许可证管理不列入 v1.0 必须项。
+
+### v1.0 验收清单
+
+1. 在干净 Windows 首次安装并从旧版升级，复装不改相同文件，检查 CLI、UPM、Skill 的版本和 SHA256。
+2. 新 AI 会话仅凭随包 Skill 和动态目录选择实例、发现命令并处理失败。每次新增入口同步 Skill、帮助和示例。
+3. 冷启动、编译失败恢复、跨域重载、EditMode 与 PlayMode 连跑、NUnit 和构建回传均通过。核对单信封 JSON、退出码、操作 ID、提交次数和超时取消。
+4. 跨工程导入嵌套 Prefab，修改保存并重载，核对 GUID、引用及非法输入回滚，回归既有 Git / P4 读取流程。
+5. Built-in 与 URP 14 分别验证 UGUI 多分辨率预览、基线对照和可移植离线报告。
+6. 在 Windows 开发 Player 中执行真实输入、条件等待和断言。核对交互结果、失败截图、日志及进程退出。
+7. 用同一场景复现 IL2CPP 卡顿，定位 CPU 热点和 GC 分配，修复后按相同帧窗口比较，区分零值与缺测。
+8. 通过三平台 CLI CI，在有 Unity 授权的 Windows 自托管 Runner 上执行测试、构建、启动和归档，验证失败分支。获准发布后回下载全部附件核对 SHA256。
+
+### v0.3 开发记录
 
 | 版本 | 状态 | 已完成的能力 |
 | --- | --- | --- |
@@ -63,7 +96,7 @@ v0.4.4 增加 `upipe logs` 和 `--follow`，支持严重级别、初始尾部条
 4. v0.4.7 在 Windows Runner 模板中接入可选的 Player 启动截图阶段。用同一套候选包在本机 Windows 先验收测试、构建、运行与归档，再在有授权 Unity 的自托管 Runner 上复验。验证测试失败跳过构建和启动、Player 超时保留日志和原退出码。
 5. v0.4.8 修复 `pkg-install` 重复写入相同文件的问题。隔离工程从 UPM `.37` 升级到 `.38`，逐文件核对 SHA256 和修改时间。升级时只写新增和内容变化的文件，原包重装应返回 `written=0`。验证只读拒绝、`--dry-run`、`--prune` 和升级后 Editor 连接。
 6. v0.4.9 修复资产导入进程在域重载后误报构建中断的问题。在隔离 Unity 2022.3.23f1 工程中，构建期间启动导入进程，验收成功和真实失败，再让排队中的请求因主 Editor 域重载而中断。每轮对照提交 ID、CLI 最终结果、`build_status` 与实际构建次数，禁止自动重发。
-7. v1.0 候选在干净 Windows 环境和实际 CI Runner 上，用同一发布包串行验收安装升级、AI Skill、资产预览、测试构建和性能诊断。记录实测平台与 Unity 版本。本机隔离目录的回归单独记录，干净系统和自托管 Runner 仍需各自的运行证据。
+7. 后续执行本文开头的 v0.5 至 v1.0 计划。本机隔离目录的回归、干净系统和自托管 Runner 分别记录。
 
 ## 已发布基线
 

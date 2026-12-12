@@ -49,10 +49,10 @@ Simulate a keyboard key event (Input System). Drives the running app.
 | `action` | no | `press` | down \| up \| press (down+up). |
 
 **Returns:** `InputSimulationResponse`
-**Notes:** `MainThreadRequired = true`, `RuntimeOnly`. Requires the Input System package (`ENABLE_INPUT_SYSTEM`); reports unavailable otherwise.
+**Notes:** Stateful, main thread, Play Mode or development Player. Requires an enabled device and active Input System (new or Both). Edit Mode, unavailable input and invalid arguments return exit 20 with details in `error.data`.
 
 ### `simulate_pointer`
-Simulate a mouse/pointer event at screen coordinates (Input System).
+Simulate a mouse/pointer event at screen coordinates (Input System). For uGUI, use an EventSystem with InputSystemUIInputModule. Success acknowledges injection. Check the target after the EventSystem processes the click.
 
 | Parameter | Required | Default | Description |
 |-----------|----------|---------|-------------|
@@ -62,7 +62,7 @@ Simulate a mouse/pointer event at screen coordinates (Input System).
 | `button` | no | `left` | left \| right \| middle. |
 
 **Returns:** `InputSimulationResponse`
-**Notes:** `MainThreadRequired = true`, `RuntimeOnly`. Requires the Input System package (`ENABLE_INPUT_SYSTEM`); reports unavailable otherwise.
+**Notes:** Stateful, main thread, Play Mode or development Player. Requires an enabled device and active Input System (new or Both). Edit Mode, unavailable input and invalid arguments return exit 20 with details in `error.data`.
 
 ### `log`
 Write a message to Unity console.

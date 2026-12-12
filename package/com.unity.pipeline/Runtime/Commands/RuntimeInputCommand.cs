@@ -1,7 +1,7 @@
 using System;
 using Unity.Pipeline.Commands;
 using UnityEngine;
-#if ENABLE_INPUT_SYSTEM
+#if ENABLE_INPUT_SYSTEM && PIPELINE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.LowLevel;
@@ -11,38 +11,37 @@ namespace Unity.Pipeline.Runtime.Commands
 {
     /// <summary>
     /// <para>
-    /// Input-simulation commands that drive a running Player by injecting synthetic input — the enabler
-    /// for automated play-testing (CLI-208). Keyboard and pointer events are injected through the Input
-    /// System (<c>InputSystem.QueueEvent</c> with a state event captured from the live device), which also
-    /// drives uGUI / UI Toolkit through the Input System UI module — so a simulated pointer click lands on
-    /// on-screen UI the same way a real one does.
+    /// Inject device events in Play Mode or a development Player. Input actions may run immediately,
+    /// while routing to uGUI depends on the scene's input module and a subsequent EventSystem update.
     /// </para>
     ///
     /// <para><b>Input stack:</b> device injection requires the Input System package to be present and active
     /// (<c>ENABLE_INPUT_SYSTEM</c>). Legacy <c>UnityEngine.Input</c> is poll-only and exposes no injection
     /// API, so it is intentionally not supported; when the Input System is absent these commands report an
     /// "unavailable" result rather than silently no-op'ing.</para>
-    ///
-    /// <para><b>Safety:</b> these are write/destructive commands. The package has no safety-policy gate yet
-    /// (CAT-2509 is not implemented), so they follow the existing unguarded write-command model (cf.
-    /// <c>set_target_framerate</c>). TODO(CAT-2509): route input commands through the safety policy when it
-    /// lands.</para>
     /// </summary>
     static class RuntimeInputCommand
     {
         [CliCommand("simulate_key", "Simulate a keyboard key event (Input System). Drives the running app.",
-            MainThreadRequired = true, RuntimeOnly = true,
+            MainThreadRequired = true, Effect = CommandEffect.Stateful,
             Tags = new[] { "runtime/input" })]
-        public static InputSimulationResponse SimulateKey(
+        public static PipelineCommandResult InjectKey(
             [CliArg("key", "Input System Key name, e.g. Space, W, Enter, LeftArrow", Required = true)] string key,
-            [CliArg("action", "down | up | press (down+up). Default: press")] string action = "press")
+            [CliArg("action", "down | up | press (down+up). Default: press")] string action = "press") =>
+            Report(Application.isPlaying ? SimulateKey(key, action) : NotPlaying("simulate_key"));
+
+        internal static InputSimulationResponse SimulateKey(string key, string action = "press")
         {
-#if ENABLE_INPUT_SYSTEM
+#if ENABLE_INPUT_SYSTEM && PIPELINE_INPUT_SYSTEM
             var keyboard = Keyboard.current;
             if (keyboard == null)
                 return InputSimulationResponse.Fail("simulate_key", "No keyboard device is present.");
+            if (!keyboard.enabled)
+                return InputSimulationResponse.Fail("simulate_key", "The keyboard device is disabled.");
 
-            if (!Enum.TryParse<Key>(key, ignoreCase: true, out var parsedKey) || parsedKey == Key.None)
+            if (!Enum.TryParse<Key>(key, ignoreCase: true, out var parsedKey) ||
+                parsedKey == Key.None || (int)parsedKey > keyboard.allKeys.Count ||
+                !Enum.IsDefined(typeof(Key), parsedKey) || key.Contains(","))
                 return InputSimulationResponse.Fail("simulate_key", $"Unknown key '{key}'. Use an Input System Key name (e.g. Space, W, Enter).");
 
             var control = keyboard[parsedKey];
@@ -72,18 +71,26 @@ namespace Unity.Pipeline.Runtime.Commands
         }
 
         [CliCommand("simulate_pointer", "Simulate a mouse/pointer event at screen coordinates (Input System).",
-            MainThreadRequired = true, RuntimeOnly = true,
+            MainThreadRequired = true, Effect = CommandEffect.Stateful,
             Tags = new[] { "runtime/input" })]
-        public static InputSimulationResponse SimulatePointer(
+        public static PipelineCommandResult InjectPointer(
             [CliArg("x", "Screen X in pixels (origin bottom-left)", Required = true)] float x,
             [CliArg("y", "Screen Y in pixels (origin bottom-left)", Required = true)] float y,
             [CliArg("action", "move | down | up | click (down+up). Default: click")] string action = "click",
-            [CliArg("button", "left | right | middle. Default: left")] string button = "left")
+            [CliArg("button", "left | right | middle. Default: left")] string button = "left") =>
+            Report(Application.isPlaying ? SimulatePointer(x, y, action, button) : NotPlaying("simulate_pointer"));
+
+        internal static InputSimulationResponse SimulatePointer(float x, float y, string action = "click", string button = "left")
         {
-#if ENABLE_INPUT_SYSTEM
+#if ENABLE_INPUT_SYSTEM && PIPELINE_INPUT_SYSTEM
             var mouse = Mouse.current;
             if (mouse == null)
                 return InputSimulationResponse.Fail("simulate_pointer", "No mouse/pointer device is present.");
+            if (!mouse.enabled)
+                return InputSimulationResponse.Fail("simulate_pointer", "The mouse device is disabled.");
+
+            if (float.IsNaN(x) || float.IsInfinity(x) || float.IsNaN(y) || float.IsInfinity(y))
+                return InputSimulationResponse.Fail("simulate_pointer", "Screen coordinates must be finite.");
 
             var position = new Vector2(x, y);
             var act = Normalize(action);
@@ -124,7 +131,7 @@ namespace Unity.Pipeline.Runtime.Commands
 #endif
         }
 
-#if ENABLE_INPUT_SYSTEM
+#if ENABLE_INPUT_SYSTEM && PIPELINE_INPUT_SYSTEM
         // Capture the device's current state into a state event, override a single control, then queue it.
         // Capturing current state (rather than sending a zeroed full state) preserves any other controls
         // that are already held — so chained down/up calls compose correctly.
@@ -148,6 +155,12 @@ namespace Unity.Pipeline.Runtime.Commands
             }
         }
 #endif
+
+        private static InputSimulationResponse NotPlaying(string command) =>
+            InputSimulationResponse.Fail(command, "Enter Play Mode before simulating input.");
+
+        private static PipelineCommandResult Report(InputSimulationResponse response) =>
+            response.Success ? PipelineCommandResult.Succeed(response) : PipelineCommandResult.Fail(response.Error, response);
 
         private static string Normalize(string s) => (s ?? string.Empty).Trim().ToLowerInvariant();
     }

@@ -34,6 +34,18 @@
 
 > 📌 本仓库为**私有仓库**：下载安装包前需先获得仓库所有者的 GitHub 访问授权。
 
+## 模拟键盘和鼠标输入
+
+Pipeline `0.6.0-2022.40` 起，在 Play Mode 或启用 Pipeline 的开发 Player 中使用 Input System。工程需安装 `com.unity.inputsystem`，启用新输入或 Both，并有可用的对应设备。Legacy 可单独使用 Pipeline，输入模拟会返回退出码 20。
+
+```powershell
+upipe commands --project-path $project --query simulate --full --json
+upipe exec simulate_key --project-path $project --params '{"key":"Space"}' --json
+upipe exec simulate_pointer --player-path $playerDir --params '{"x":320,"y":240,"action":"click"}' --json
+```
+
+坐标以游戏画面左下角为原点，单位为像素。UGUI 需要 EventSystem、InputSystemUIInputModule 和可命中的图形。成功表示已注入事件，还要等 UI 更新并检查目标状态。回包丢失时先回读状态，避免重复点击。
+
 ## 等待 Editor 和异步测试
 
 `upipe wait ready --project-path <项目> --timeout 2m --json` 等待指定 Editor 可执行主线程命令。可在另一个进程启动 Editor 后使用，编译失败时返回 `20`。已知操作会重载时，从 `status` 记录当前 `codeLoadCount`，再加 `--after-code-load N` 等待同一 Editor 进入新代码域。等待超时和取消分别返回 `21`、`22`。

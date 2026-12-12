@@ -130,6 +130,12 @@ A filter matching zero tests is reported as `{"status":"completed","message":"fi
 
 See the [unity-pipe README](https://github.com/Kayungko/unity-pipe#readme) for build configurations and preview manifests. Keep Unity acceptance in a disposable project and preserve evidence outside it before cleaning up its Editor, Player and Hub entries.
 
+### Keyboard and pointer input
+
+With Pipeline `0.6.0-2022.40` or later, discover `commands --full --query simulate` on the intended target. In Play Mode use `upipe exec simulate_key --project-path <project> --params '{"key":"Space","action":"press"}' --json`. In a development Player use `upipe exec simulate_pointer --player-path <player-directory> --params '{"x":320,"y":240,"action":"click"}' --json`. Both commands support either target. Use game pixels from the bottom left. Pair explicit `down` with `up`.
+
+Require active Input System (new or Both) and an enabled device. For uGUI check EventSystem and InputSystemUIInputModule. Exit 20 includes Edit Mode, Legacy, missing devices and invalid input. An injected event can miss or hit a blocker. Verify the resulting state after UI processing. Never retry uncertain input automatically or invoke a button callback as proof of a click.
+
 ## 3. Runtime hot reload
 
 Change gameplay code in a **running** game with no domain reload. The game
