@@ -34,6 +34,25 @@
 
 > 📌 本仓库为**私有仓库**：下载安装包前需先获得仓库所有者的 GitHub 访问授权。
 
+## 运行自动化操作序列
+
+CLI v0.5.4 复用 Pipeline `0.6.0-2022.43`。先用 `runtime_query` 确认目标，再将[示例文件](examples/runtime/sequence.json)中的控件路径与预期值换成当前工程的实际值。选择一个目标运行。
+
+```powershell
+upipe sequence --project-path $project --file .\steps.json --timeout 30s --json
+upipe sequence --player-path $playerDir --file .\steps.json --timeout 30s --json
+```
+
+文件包含 `"version": 1` 和按顺序执行的 `steps` 数组。执行前校验文件和引用。每步可以设置 `timeout`，例如 `"2s"`，全局 `--timeout` 限制整次运行。
+
+| op | 参数与行为 |
+| --- | --- |
+| `query` | 用 `path`、`name` 或 `instanceId` 精确查找一个节点，可加 `scene` 过滤。用 `as` 命名，后续通过 `ref` 引用本次运行中的实例 ID。 |
+| `click`、`toggle`、`slide`、`type` | 通过 `path`、`instanceId` 或 `ref` 调用一次 `runtime_interact`。`slide` 需要数值 `normalizedValue`，`type` 需要字符串 `text`。 |
+| `wait`、`assert` | 使用下节的 `condition` 和对应 JSON 类型的 `expected`。`present`、`absent` 不传预期值。`wait` 轮询，`assert` 只检查一次。仅等待允许 `changed: true`，基准取本步骤首次有效观测，检查前一步效果建议用明确目标值。 |
+
+结果保留每一步的 `index`、`op`、`status` 和 `result`。首个失败立即停止，检查 `error.data.failedStep`（从 1 开始）、`completed` 和 `steps`。断连 11、断言失败 20、超时 21、取消 22。已执行的操作不会回滚或自动重发。`outcome: "unknown"` 表示请求可能已执行，应先回读状态。手动重跑文件会从第一步重新执行。输入及查询结果可能出现在 JSON 中，请勿放入凭据。
+
 ## 等待运行时条件
 
 在已进入 Play Mode 的 Editor 或开发 Player 上使用 `upipe wait runtime`，显式指定 `--project-path` 或 `--player-path`。推荐配套 Pipeline `0.6.0-2022.43`。命令按约 150 ms 的间隔只读查询同一实例，匹配后返回 `data.last`，含帧号和观测值。

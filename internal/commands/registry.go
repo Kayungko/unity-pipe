@@ -35,6 +35,7 @@ func All() []SubCommand {
 		LogsCommand(),
 		OpenEditorCommand(),
 		WaitCommand(),
+		SequenceCommand(),
 		DialogCommand(),
 		CommandsCommand(),
 		CommandHelp(),
@@ -113,7 +114,7 @@ func (sc SubCommand) RequiresProjectPath() bool {
 // AcceptsPlayerPath reports whether dispatch can select a development Player.
 func (sc SubCommand) AcceptsPlayerPath() bool {
 	switch sc.Name {
-	case "status", "commands", "exec", "help", "job", "job-cancel", "wait runtime":
+	case "status", "commands", "exec", "help", "job", "job-cancel", "wait runtime", "sequence":
 		return true
 	}
 	return false

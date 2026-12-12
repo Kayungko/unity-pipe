@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "steps": [
+    { "op": "query", "path": "Overlay/OverlayButton", "as": "open" },
+    { "op": "click", "ref": "open" },
+    { "op": "wait", "condition": "present", "name": "WaitMarker", "timeout": "3s" },
+    { "op": "query", "path": "Overlay/OverlayInput", "as": "field" },
+    { "op": "type", "ref": "field", "text": "Sequence54" },
+    { "op": "wait", "ref": "field", "condition": "text", "expected": "Sequence54", "timeout": "2s" },
+    { "op": "assert", "path": "Overlay/OverlayButton/Result", "condition": "text", "expected": "clicked" },
+    { "op": "assert", "ref": "field", "condition": "text", "expected": "Sequence54" },
+    { "op": "click", "path": "CameraRoot/CameraButton" },
+    { "op": "wait", "condition": "absent", "name": "WaitMarker", "timeout": "3s" }
+  ]
+}

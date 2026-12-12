@@ -8,6 +8,11 @@
 
 - **文档维护迭代（过时引用与漏登记项清理，无代码改动）**：README「文档」区与目录树补录 `docs/RECIPES.md` / `docs/BACKLOG.md`（两者实际存在但从未登记），升级示例版本跟进 v0.1.12；ARCHITECTURE.md 残留的 0.5 时代"5 处改动 × 9 文件"适配规模描述更正为双层补丁体系（与 package/ADAPTATION-2022.md 对齐）；LICENSE-NOTES.md 的包来源基线同步至 0.6.0-exp.1（rev `27af91a9`）并注明兼容层 + 演进层两类修改；CLAUDE.md 规则模板及技能/规则/迁移文档中 6 处 `§13` 引用统一为 `6.4`——全局 CLAUDE.md 已重构为与 AGENTS.md 1:1 镜像的章节结构，两侧模板编号至此对齐（行为面影响：`--apply-rules` / `--upgrade-rules` 渲染的规则块标题由 `## 13.` 变为 `### 6.4`，与 AGENTS.md 侧一致）；BACKLOG 勾销两项实际已完成条目（README 0.5 残留、CHANGELOG compare 链接）。
 
+## [0.5.4] - 本地候选
+
+- 新增 `upipe sequence --file`，在同一个 Play Mode 或开发 Player 实例上按序执行查询、交互、等待和断言。首个失败停止并回传步骤编号、已完成结果及不确定的写操作状态。
+- CLI 复用 Pipeline `0.6.0-2022.43`。同步 schema、示例与随包 Skill。
+
 ## [0.5.3] - 本地候选
 
 - 新增 `upipe wait runtime`，按节点存在性、文本、激活和控件状态、活动场景等待目标值或变化。超时、取消、断连保持单信封 JSON 与既有退出码，保留最后观测。

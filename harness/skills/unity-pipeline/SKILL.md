@@ -136,6 +136,22 @@ With Pipeline `0.6.0-2022.41` or later discover `commands --full --query runtime
 
 Zero matches is a successful empty result. For ambiguous paths compare scene, parentId and siblingIndex before selecting an instanceId. Query direct children with parentId. After input, wait for UI processing and read activeSelf, activeInHierarchy and components[].text by instanceId on the same target. Re-discover IDs after reload. Active nodes can still be blocked. Edit Mode and invalid paging return exit 20.
 
+### Run a runtime sequence
+
+With CLI v0.5.4 and Pipeline `0.6.0-2022.43`, check `upipe schema sequence --json` and discover `runtime_query` and `runtime_interact` on the target. Use `upipe sequence --project-path <project> --file steps.json --timeout 30s --json` in Play Mode or substitute `--player-path <player-directory>`. Example file with paths to adapt:
+
+```json
+{"version":1,"steps":[
+  {"op":"query","path":"Canvas/Submit","as":"button"},
+  {"op":"click","ref":"button"},
+  {"op":"wait","condition":"present","path":"Canvas/Form","timeout":"3s"},
+  {"op":"type","path":"Canvas/Form/Name","text":"Demo"},
+  {"op":"assert","condition":"text","path":"Canvas/Form/Name","expected":"Demo"}
+]}
+```
+
+Use exact unique targets. Query aliases bind only within the run. Interactions also accept `toggle` and `slide` with numeric `normalizedValue`. Use native JSON booleans and numbers for expected states. Assert samples once. Wait polls within the sequence deadline. Never include credentials. On failure read `error.data.failedStep` (1-based), `completed`, and `steps`. An unknown outcome may have changed the app. Do not replay a failed sequence automatically. Inspect live state before deciding what remains.
+
 ### Wait for a runtime condition
 
 Use CLI v0.5.3 and Pipeline `0.6.0-2022.43`. Discover `upipe schema wait runtime --json` and the target's `runtime_query`. In Play Mode use `upipe wait runtime --project-path <project> --condition text --path Canvas/Result --expected Done --timeout 10s --json`. For a development Player substitute `--player-path <player-directory>`. Node filters include exact `--path`, `--name`, `--instance-id` and optional `--scene`.

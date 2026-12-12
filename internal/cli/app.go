@@ -84,16 +84,16 @@ func Main(argv []string) int {
 	target := sub
 	if sub.Name == "wait" && global.Arg(1) == "runtime" {
 		target = commands.WaitRuntimeCommand()
-		if subOpts.PlayerPath == "" && subOpts.ProjectPath == "" {
-			return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: "wait runtime: specify --project-path or --player-path"}, &subOpts)
-		}
+	}
+	if (target.Name == "wait runtime" || target.Name == "sequence") && subOpts.PlayerPath == "" && subOpts.ProjectPath == "" {
+		return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: target.Name + ": specify --project-path or --player-path"}, &subOpts)
 	}
 	if subOpts.PlayerPath != "" {
 		if subOpts.ProjectPath != "" {
 			return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: "choose either --player-path or --project-path"}, &subOpts)
 		}
 		if !target.AcceptsPlayerPath() {
-			return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: "--player-path is supported with status, commands, exec, help, job, job-cancel, and wait runtime"}, &subOpts)
+			return render(&protocol.UpipeError{Code: protocol.ExitUsage, Kind: "Usage", Message: "--player-path is supported with status, commands, exec, help, job, job-cancel, wait runtime, and sequence"}, &subOpts)
 		}
 	}
 	if target.RequiresProjectPath() && subOpts.ProjectPath == "" {

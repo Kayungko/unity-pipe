@@ -70,39 +70,8 @@ func WaitRuntimeCommand() SubCommand {
 			}
 			c.params["limit"] = 1
 		}
-		if *kind == "present" || *kind == "absent" {
-			if supplied || *changed {
-				return nil, usageErr("wait runtime: present and absent take no expected value")
-			}
-		} else if supplied == *changed {
-			return nil, usageErr("wait runtime: specify exactly one of --expected or --changed")
-		}
-		switch *kind {
-		case "present", "absent":
-		case "text", "scene":
-			if *kind == "scene" && supplied && *expected == "" {
-				return nil, usageErr("wait runtime: empty scene name")
-			}
-			if supplied {
-				c.expected = *expected
-			}
-		case "active", "interactable", "is-on":
-			if supplied {
-				if *expected != "true" && *expected != "false" {
-					return nil, usageErr("wait runtime: expected true or false")
-				}
-				c.expected = *expected == "true"
-			}
-		case "value":
-			if supplied {
-				v, err := strconv.ParseFloat(*expected, 32)
-				if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-					return nil, usageErr("wait runtime: expected a finite slider value")
-				}
-				c.expected = float32(v)
-			}
-		default:
-			return nil, usageErr("wait runtime: unsupported condition")
+		if err := c.setExpectation(*expected, supplied); err != nil {
+			return nil, usageErr("wait runtime: " + err.Error())
 		}
 		budget := rt.Opts.Timeout
 		if budget == 0 {
@@ -114,6 +83,44 @@ func WaitRuntimeCommand() SubCommand {
 		defer cancel()
 		return waitRuntime(ctx, rt.Client, c)
 	}}
+}
+
+func (c *runtimeCondition) setExpectation(expected string, supplied bool) error {
+	if c.kind == "present" || c.kind == "absent" {
+		if supplied || c.changed {
+			return usageErr("present and absent take no expected value")
+		}
+	} else if supplied == c.changed {
+		return usageErr("specify exactly one of --expected or --changed")
+	}
+	switch c.kind {
+	case "present", "absent":
+	case "text", "scene":
+		if c.kind == "scene" && supplied && expected == "" {
+			return usageErr("empty scene name")
+		}
+		if supplied {
+			c.expected = expected
+		}
+	case "active", "interactable", "is-on":
+		if supplied {
+			if expected != "true" && expected != "false" {
+				return usageErr("expected true or false")
+			}
+			c.expected = expected == "true"
+		}
+	case "value":
+		if supplied {
+			v, err := strconv.ParseFloat(expected, 32)
+			if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+				return usageErr("expected a finite slider value")
+			}
+			c.expected = float32(v)
+		}
+	default:
+		return usageErr("unsupported condition")
+	}
+	return nil
 }
 
 type runtimeSnapshot struct {
@@ -252,8 +259,42 @@ func (c runtimeCondition) matches(out *runtimeWaitResult) bool {
 	}
 }
 
-// Poll one pinned instance. No detached work survives Ctrl+C or a lost connection.
-func waitRuntime(ctx context.Context, source *protocol.PipelineClient, c runtimeCondition) (out runtimeWaitResult, err error) {
+// Share the same identity across polls and sequence steps. Each call checks the
+// current descriptor, then sends to that exact instance without a retry ladder.
+type runtimeSession struct {
+	source   *protocol.PipelineClient
+	pinned   *protocol.InstanceDescriptor
+	attempts int
+}
+
+func (s *runtimeSession) exec(ctx context.Context, command string, params map[string]any) (*protocol.ExecResponse, error) {
+	d, err := s.source.Source()
+	if err != nil || d == nil || d.Pid <= 0 || !processAlive(d.Pid) {
+		if s.pinned == nil {
+			return nil, protocol.ErrNoInstance("no live runtime target")
+		}
+		return nil, protocol.ErrConnectionLost("runtime target disappeared")
+	}
+	if s.pinned == nil {
+		initial := *d
+		s.pinned = &initial
+	}
+	p := s.pinned
+	if d.Pid != p.Pid || d.Port != p.Port || !d.StartedAt.Equal(p.StartedAt) || d.EvalToken != p.EvalToken {
+		return nil, protocol.ErrConnectionLost("runtime session changed")
+	}
+	client := *s.source
+	client.Context = ctx
+	client.Source = func() (*protocol.InstanceDescriptor, error) { return p, nil }
+	s.attempts++
+	return client.Exec(command, protocol.ExecOptions{Parameters: params})
+}
+
+func waitRuntime(ctx context.Context, source *protocol.PipelineClient, c runtimeCondition) (runtimeWaitResult, error) {
+	return (&runtimeSession{source: source}).poll(ctx, c, false)
+}
+
+func (s *runtimeSession) poll(ctx context.Context, c runtimeCondition, assertOnce bool) (out runtimeWaitResult, err error) {
 	out = runtimeWaitResult{Condition: c.kind, Expected: c.expected, Status: "waiting"}
 	defer func() {
 		if err == nil {
@@ -273,26 +314,10 @@ func waitRuntime(ctx context.Context, source *protocol.PipelineClient, c runtime
 		failure.Data = out
 		err = &failure
 	}()
-	client := *source
-	client.Context = ctx
-	var pinned *protocol.InstanceDescriptor
+	start := s.attempts
 	for ctx.Err() == nil {
-		d, readErr := source.Source()
-		if readErr != nil || d == nil || d.Pid <= 0 || !processAlive(d.Pid) {
-			if pinned == nil {
-				return out, protocol.ErrNoInstance("no live runtime target")
-			}
-			return out, protocol.ErrConnectionLost("runtime target disappeared during wait")
-		}
-		if pinned == nil {
-			pinned = d
-		}
-		if d.Pid != pinned.Pid || d.Port != pinned.Port || !d.StartedAt.Equal(pinned.StartedAt) || d.EvalToken != pinned.EvalToken {
-			return out, protocol.ErrConnectionLost("runtime session changed during wait")
-		}
-		client.Source = func() (*protocol.InstanceDescriptor, error) { return d, nil }
-		out.Attempts++
-		reply, callErr := client.Exec("runtime_query", protocol.ExecOptions{Parameters: c.params})
+		reply, callErr := s.exec(ctx, "runtime_query", c.params)
+		out.Attempts = s.attempts - start
 		if ctx.Err() != nil {
 			break
 		}
@@ -309,6 +334,9 @@ func waitRuntime(ctx context.Context, source *protocol.PipelineClient, c runtime
 		if c.matches(&out) {
 			out.Status = "matched"
 			return out, nil
+		}
+		if assertOnce {
+			return out, batchErr("CommandFailed", "runtime assertion did not match")
 		}
 		select {
 		case <-ctx.Done():
