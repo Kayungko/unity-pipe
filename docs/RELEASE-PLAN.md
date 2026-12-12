@@ -20,7 +20,18 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 
 ### 当前基线与下一阶段
 
-当前发布基线为 [v0.7.2](https://github.com/Kayungko/unity-pipe/releases/tag/v0.7.2)，提交 `3cc85cf`，UPM `0.6.0-2022.50`。v0.6.2 已发布运行时自动化与 AI 接口，v0.7.2 已发布同批次复用、动画采样和 UI 全图与节点对照。Windows 2022.3.23f1 Built-in IL2CPP 已实测，CLI 三平台 CI 与 11 项回下载校验均通过。独立 AI 盲测、干净系统、真实 Unity Runner 单独验收。
+当前发布基线为 [v0.9.0](https://github.com/Kayungko/unity-pipe/releases/tag/v0.9.0)，提交 `28c0003`，UPM `0.6.0-2022.57`。已包含 v0.8 工作流、联合命令发现和 v0.9 联测修复。域重载时只对不完整的编译状态响应做有限重查，丢失写回执仍报告结果未知。
+
+[三平台 CLI CI](https://github.com/Kayungko/unity-pipe/actions/runs/48995931890) 和 [发布校验](https://github.com/Kayungko/unity-pipe/actions/runs/48996463782) 通过。本机证据 `20261213-000636-upipe-v090-proof` 含验收记录和逐件哈希。空包与截断包由本地 HTTP 故障注入验证。下方 dev 记录均为历史验收。
+
+| 阶段 | 交付目标 | 验收标准 |
+| --- | --- | --- |
+| v0.9.1 | AI 独立使用与随包 Skill | 检查 CLI、Editor、Player 目录与参数。新会话仅凭安装后的 Skill 和动态发现，完成 Prefab 读取、错误恢复、单次写入、重载回读、截图、编译及双模式测试。记录上下文来源，有历史提示的会话单列。 |
+| v0.9.2 | Windows 安装升级 | 在干净系统首次安装，从旧版升级并复装。核对三件套版本、哈希和零重复写入，验证诊断和安装指南。 |
+| v0.9.3 | 团队交付 | 独立 P4 验证、异机离线报告、有授权的 Windows 自托管 Runner 测试、构建、启动及失败归档。 |
+| v1.0 RC → 正式版 | 冻结候选与支持范围 | 同一提交和同一套包跑完八组验收，按下表补证，三平台 CI、回装及发布附件逐件校验。 |
+
+小版本按实测缺口调整。主验收平台为 Windows x64 和 Unity 2022.3.23f1 IL2CPP，Mono 单列，GPU 暂缓。只使用隔离工程。
 
 ### v0.8 连续开发与验证
 
@@ -248,6 +259,17 @@ Windows CLI `v0.9.0-dev.2` 与 UPM `0.6.0-2022.54` 来自 `02ef7ce`。本轮使�
 并行候选为 CPU 样本子调用与耗时占比、独立 Profiler 目标连接，以及 Method Reload 在 IL2CPP 下的保留配置。多人编排、Unity 6 原生 Build Profile、云端 Project Service 和 Hub 许可证管理不列入 v1.0 必须项。
 
 ### v1.0 验收清单
+
+| 组 | v0.9.0 正式包已复测 | 进入 RC 前仍需验证 |
+| --- | --- | --- |
+| 1 | 本机全新工程、从 .50 升级、复装 514 文件未改 | 干净 Windows 和 Skill 安装升级 |
+| 2 | 两工程各发现 188 条 Editor 命令 | 三端参数一致性、无历史独立 AI 全流程 |
+| 3 | 8 次编译、两次失败后恢复、双模式 6/6、NUnit、构建 | 候选的超时取消、跨重载与重复提交检查 |
+| 4 | 正式版未重跑跨工程导入 | 复测 beta 的嵌套 Prefab、非法输入回滚、Git 和独立 P4 |
+| 5 | 启动截图 | Built-in / URP 14 视觉回归、异机报告 |
+| 6 | IL2CPP 开发包启动与退出 | 输入、等待、断言和失败归档 |
+| 7 | 仅构建 IL2CPP 样例 | 固定帧窗口复测 CPU 和 GC |
+| 8 | 三平台 CLI CI、本地 Windows 脚本、11 个附件 | 真实自托管 Unity Runner 成功和失败分支 |
 
 1. 在干净 Windows 首次安装并从旧版升级，复装不改相同文件，检查 CLI、UPM、Skill 的版本和 SHA256。
 2. 新 AI 会话仅凭随包 Skill 和动态目录选择实例、发现命令并处理失败。每次新增入口同步 Skill、帮助和示例。

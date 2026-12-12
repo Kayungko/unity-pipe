@@ -43,6 +43,52 @@ func commandsBody() []byte {
 	],"total":3,"count":3}`)
 }
 
+func TestCatalogInputs(t *testing.T) {
+	const schema = `{"type":"object","properties":{"target":{"anyOf":[{"type":"string"},{"type":"integer"}]}}}`
+	quoted, _ := json.Marshal(schema)
+	for _, shape := range []string{schema, string(quoted)} {
+		entry := `{"name":"probe","effect":"stateful","parameters":[{"name":"target","defaultValue":9223372036854775809}],"schema":` + shape + `}`
+		body := []byte(`{"total":1,"commands":[` + entry + `],"extension":42}`)
+		tr := &scriptedTransport{steps: []protocol.Response{{StatusCode: 200, Body: body}}}
+		rt := newJobRuntime(tr, 0)
+		raw := inspectSource(*rt.Client, rt.Client.Source, false)
+		if !raw.Available || !bytes.Equal(raw.Commands, body) {
+			t.Fatalf("default catalog changed: %+v", raw)
+		}
+		got := inspectSource(*rt.Client, rt.Client.Source, true)
+		if !got.Available || tr.calls != 2 {
+			t.Fatalf("got %+v after %d calls", got, tr.calls)
+		}
+		var result struct {
+			Extension int
+			Commands  []json.RawMessage
+		}
+		want, err := commandInputs(json.RawMessage(entry))
+		if err != nil || json.Unmarshal(got.Commands, &result) != nil || result.Extension != 42 ||
+			len(result.Commands) != 1 || !bytes.Equal(result.Commands[0], want) {
+			t.Fatalf("catalog disagrees with help: %s", got.Commands)
+		}
+	}
+}
+
+func TestCatalogInputsSourceFailure(t *testing.T) {
+	for _, body := range []string{`null`, `{}`, `{"commands":null}`, `{"commands":[{}]}`, `{"commands":[{"name":"probe","schema":"broken"}]}`} {
+		tr := &scriptedTransport{steps: []protocol.Response{{StatusCode: 200, Body: []byte(body)}}}
+		rt := newJobRuntime(tr, 0)
+		got, err := CatalogCommand().Run(rt, []string{"--project-path", t.TempDir(), "--include-player", t.TempDir(), "--inputs"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := got.(map[string]any)
+		editor, player := result["editor"].(catalogSource), result["player"].(catalogSource)
+		if editor.Available || editor.Commands != nil || editor.Failure == nil || editor.Failure.Code != protocol.ExitProtocol ||
+			player.Available || player.Failure == nil || player.Failure.Code != protocol.ExitNoInstance ||
+			len(result["cli"].(cliSchema).Commands) == 0 || tr.calls != 1 {
+			t.Fatalf("catalog sources: editor=%+v player=%+v calls=%d", editor, player, tr.calls)
+		}
+	}
+}
+
 func TestHelpInputs(t *testing.T) {
 	const schema = `{"type":"object","properties":{"mask":{"x-unity-enum":{"flags":true}}},"required":["mask"]}`
 	quoted, _ := json.Marshal(schema)

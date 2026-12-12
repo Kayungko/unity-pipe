@@ -2,6 +2,28 @@
 
 以下例子使用 Windows PowerShell 7，工程路径为 $project，报告根目录为 $reports，两个目录互不包含。先用 `upipe catalog --project-path $project --json` 核对当前 Editor 的命令和参数。要同时查看运行中的开发 Player，加 `--include-player <Player 所在目录>`。检查各端的 `available`，离线时仍可以读取本地 CLI 目录。
 
+### 一次读取三端参数
+
+CLI v0.9.1 起可用 `--inputs` 一次解码 Editor 和开发 Player 的参数。旧版先用 `upipe schema catalog --json` 确认是否提供这个选项。没有运行中的 Player 时省略 `--include-player $playerDir`。
+
+```powershell
+$reply = upipe catalog --project-path $project --include-player $playerDir --inputs --json | ConvertFrom-Json -Depth 100
+if ($LASTEXITCODE -ne 0) { throw $reply.error.message }
+$reply.data.cli.commands | Select-Object invocation, options
+foreach ($source in 'editor', 'player') {
+    $endpoint = $reply.data.$source
+    if (!$endpoint) { continue }
+    if (!$endpoint.available) {
+        Write-Warning "$source $($endpoint.error.code) $($endpoint.error.message)"
+        continue
+    }
+    $endpoint.catalog.commands | Where-Object name -eq 'runtime_query' |
+        Select-Object name, effect, parameters, inputSchema
+}
+```
+
+同名命令按来源分别读取。`inputSchema` 与目标端 `help <name> --inputs` 的结构一致。默认输出保留原始 `schema`。命令行用法错误返回 2。联合查询成功返回 0，离线或目录异常写入相应来源的 `error`。解码失败时该端返回 30，可去掉 `--inputs` 查看原始目录并单独查询目标命令。其他端的目录仍可用。
+
 ## 选择执行方式
 
 | 需要验证的内容 | 入口 | 条件 |
