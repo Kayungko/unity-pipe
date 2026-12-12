@@ -11,6 +11,7 @@ using UnityEditor.Compilation;
 using UnityEditor.UnityLinker;
 using UnityEngine;
 using Unity.Pipeline.Compilation;
+using Unity.Pipeline.Commands;
 using Unity.Pipeline.Editor.Commands.Build;
 using Unity.Pipeline.HotReload;
 using IlInterpreter.Interpreter;
@@ -38,6 +39,13 @@ namespace Unity.Pipeline.Editor.BuildProcessors
     /// </summary>
     class HotReloadLinkXmlGenerator : IUnityLinkerProcessor
     {
+        [CliCommand("method_reload_link_xml", "Generate the current development Player Method Reload linker XML without writing files. Staged linker inputs are only available during a build.", Effect = CommandEffect.ReadOnly, Tags = new[] { "scripts/hotreload" })]
+        public static object PreviewLinkXml()
+        {
+            var xml = GenerateLinkXml(CollectPlayerAssemblyNames(null), out var stats);
+            return new { xml, stats };
+        }
+
         public int callbackOrder => 0;
 
         public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)

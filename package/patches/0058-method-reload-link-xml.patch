@@ -1,0 +1,39 @@
+diff --git a/com.unity.pipeline/Editor/BuildProcessors/HotReloadLinkXmlGenerator.cs b/com.unity.pipeline/Editor/BuildProcessors/HotReloadLinkXmlGenerator.cs
+index 4c76829..7213848 100644
+--- a/com.unity.pipeline/Editor/BuildProcessors/HotReloadLinkXmlGenerator.cs
++++ b/com.unity.pipeline/Editor/BuildProcessors/HotReloadLinkXmlGenerator.cs
+@@ -11,6 +11,7 @@ using UnityEditor.Compilation;
+ using UnityEditor.UnityLinker;
+ using UnityEngine;
+ using Unity.Pipeline.Compilation;
++using Unity.Pipeline.Commands;
+ using Unity.Pipeline.Editor.Commands.Build;
+ using Unity.Pipeline.HotReload;
+ using IlInterpreter.Interpreter;
+@@ -38,6 +39,13 @@ namespace Unity.Pipeline.Editor.BuildProcessors
+     /// </summary>
+     class HotReloadLinkXmlGenerator : IUnityLinkerProcessor
+     {
++        [CliCommand("method_reload_link_xml", "Generate the current development Player Method Reload linker XML without writing files. Staged linker inputs are only available during a build.", Effect = CommandEffect.ReadOnly, Tags = new[] { "scripts/hotreload" })]
++        public static object PreviewLinkXml()
++        {
++            var xml = GenerateLinkXml(CollectPlayerAssemblyNames(null), out var stats);
++            return new { xml, stats };
++        }
++
+         public int callbackOrder => 0;
+
+         public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index ecc432a..3d4eec6 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.52",
++  "version": "0.6.0-2022.53",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

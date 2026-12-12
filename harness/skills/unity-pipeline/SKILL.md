@@ -20,6 +20,8 @@ Pipeline 0.6.0-2022.46 describes typed enums in `x-unity-enum`. Prefer names or 
 
 With CLI v0.6.2, check optional `error.guidance.category` and `action` after branching on the exit code. For `invalid_arguments`, inspect local usage or live `help <name> --inputs`. For `unavailable`, discover commands on the selected target or check package requirements. For `command_rejected`, inspect preconditions. For `command_failed`, inspect diagnostics and read back state. For `outcome_unknown` or `error.data.outcome == "unknown"`, never replay automatically. Check the existing job, build or target state first. A failure after input injection also requires readback. Hints are advisory and never authorize a retry.
 
+CLI v0.8.6 supports `link-xml --project-path DIR --output NEW.xml` or `--check existing.xml` with Pipeline 0.6.0-2022.53+. Generate outside Assets and compare exact bytes. Mismatch returns 20 with both SHA256 values. A staged linker assembly set can differ from the live Editor view. This never installs a linker file or changes build settings.
+
 CLI v0.8.5 supports Pipeline 0.6.0-2022.52 `profiler_connect` with `confirm:true` and optional `player_id` from `profiler_targets` (omit for Editor). Stop recording before switching. Use `profiler_sample` with frame, thread, sample_index and one of file or session_id. Inspect selfMs, framePercent, direct children and parentPercent, paging with offset and limit.
 
 CLI v0.8.4 supports `catalog --project-path DIR [--include-player PLAYER_DIR] --json`. Check `editor.available` and `player.available` independently, inspect each full `catalog` for effects and arguments and `cli.commands` for local flags. Missing endpoints have an error and do not suppress the other results. Use `waitFor` for submitted IDs.

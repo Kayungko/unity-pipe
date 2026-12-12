@@ -143,7 +143,7 @@ func describeCLICommand(sc SubCommand, invocation []string, batch bool) (cliComm
 }
 
 func requiresLiveUnity(sc SubCommand) bool {
-	if sc.Name == "workflow" || sc.Name == "watch workflow" || sc.Name == "watch preview" || sc.Name == "wait test" || sc.Name == "wait compile" || sc.Name == "wait build" || sc.Name == "wait operation" {
+	if sc.Name == "link-xml" || sc.Name == "workflow" || sc.Name == "watch workflow" || sc.Name == "watch preview" || sc.Name == "wait test" || sc.Name == "wait compile" || sc.Name == "wait build" || sc.Name == "wait operation" {
 		return true
 	}
 	if sc.NoRuntime || sc.RequiresProjectPath() {
@@ -175,7 +175,7 @@ func requiredCLIFlag(command, flag string) bool {
 		return flag == "file"
 	case "asset-package-export":
 		return flag == "asset" || flag == "output"
-	case "catalog", "open", "wait", "wait ready":
+	case "link-xml", "catalog", "open", "wait", "wait ready":
 		return flag == "project-path"
 	case "run", "compile":
 		return flag == "project-path" || flag == "unity"
