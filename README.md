@@ -34,6 +34,19 @@
 
 > 📌 本仓库为**私有仓库**：下载安装包前需先获得仓库所有者的 GitHub 访问授权。
 
+## 按节点操作 UGUI
+
+从 Pipeline `0.6.0-2022.42` 起，可在 Play Mode 或 Windows 开发 Player 调用 `runtime_interact`。先用 `runtime_query` 确认唯一目标。下例中的路径和 ID 需换成当前实例的查询结果。
+
+```powershell
+upipe exec runtime_interact --project-path $project --params '{"path":"Canvas/Submit","action":"click"}' --json
+upipe exec runtime_interact --project-path $project --params '{"path":"Canvas/Sound","action":"toggle"}' --json
+upipe exec runtime_interact --player-path $playerDir --params '{"instanceId":123,"action":"slide","normalizedValue":0.7}' --json
+upipe exec runtime_interact --player-path $playerDir --params '{"instanceId":456,"action":"type","text":"Hello52"}' --json
+```
+
+需要启用 Input System、鼠标和 InputSystemUIInputModule。命中点被遮挡、控件禁用或路径有歧义时，命令返回退出码 20，`error.data.injected=false`。如果已经发出输入但状态与预期不同，检查 `error.data.after`，避免重复发送。用 `runtime_query` 按实例 ID 复查控件或业务结果。[参数与适用范围](package/com.unity.pipeline/Documentation~/commands/runtime.md#runtime_interact)
+
 ## 查询运行时节点
 
 Pipeline `0.6.0-2022.41` 起，Play Mode 和开发 Player 可以只读查询当前场景、附加场景和跨场景保留的 GameObject。

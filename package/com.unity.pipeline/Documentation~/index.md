@@ -257,6 +257,7 @@ Every available command, grouped by area. Each name links to its full reference 
 |---------|-------------|
 | [`runtime_status`](commands/runtime.md#runtime_status) | Runtime application status. |
 | [`runtime_query`](commands/runtime.md#runtime_query) | Read GameObjects, components and text in Play Mode or a development Player. |
+| [`runtime_interact`](commands/runtime.md#runtime_interact) | Operate a live uGUI control and read back the result. |
 | [`quit`](commands/runtime.md#quit) | Quit the application. |
 | [`set_target_framerate`](commands/runtime.md#set_target_framerate) | Set the target frame rate. |
 | [`set_timescale`](commands/runtime.md#set_timescale) | Set the time scale. |

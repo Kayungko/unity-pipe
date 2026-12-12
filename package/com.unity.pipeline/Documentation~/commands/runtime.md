@@ -57,6 +57,21 @@ All filters combine with AND and strings are case-sensitive. The result includes
 
 Nodes include scene name, path and handle, hierarchy path, instance and parent IDs, sibling index, child count, activeSelf, activeInHierarchy and components. Components report full type, Behaviour.enabled where applicable and text from UGUI Text or TMP_Text when installed. Missing scripts are marked `missing`. Activation alone does not establish visibility or hit testing. Re-query after scene transitions and never carry IDs between sessions.
 
+### `runtime_interact`
+
+Stateful asynchronous command for Play Mode and development Players. Supply an exact unique `path` or the live GameObject `instanceId` returned by `runtime_query`. If both are supplied they must match the same node. Target the control itself. Use an active EventSystem, InputSystemUIInputModule and an enabled, unlocked mouse on the primary display. Assign an enabled camera to Camera canvases.
+
+| Action | Control | Input and verification |
+|--------|---------|------------------------|
+| `click` | Button | Click the center and observe one onClick notification. Check the intended application effect separately. |
+| `toggle` | Toggle | Click the center and verify isOn changed. A ToggleGroup can prevent this. |
+| `slide` | Slider | Supply `normalizedValue` from 0 to 1. Click the handle or fill track, dragging for small adjustments within the handle. Verify the value after whole-number rounding. |
+| `type` | InputField | Supply replacement `text` (up to 1024 UTF-16 units and the field limit). Click to focus, select all, then send GUI key events through InputField.ProcessEvent. Empty text clears. Field validation and font coverage apply. Password and read-only fields are excluded. |
+
+The command checks the actual raycast and event recipient at the intended point. It does not hunt for uncovered edges or bypass blockers. Supported targets are uGUI controls, excluding TMP_InputField and UI Toolkit. Text entry does not drive OS input, IME or submit.
+
+Success returns `instanceId`, coordinates, frame numbers, `before`, `after`, `injected`, `verified` and the observed Button `clicks`. Query `nodes[].components[].control` for a fresh snapshot. A preflight rejection returns exit 20 with `error.data.injected=false` and a reason such as `blocked` (inspect `blockerId`) or `not_interactable`. If input was sent but verification failed, exit 20 includes `injected=true` and the observed state. Partial changes can persist. Never replay uncertain writes automatically.
+
 ### `simulate_key`
 Simulate a keyboard key event (Input System). Drives the running app.
 

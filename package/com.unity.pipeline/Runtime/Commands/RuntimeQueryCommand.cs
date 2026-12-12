@@ -72,7 +72,7 @@ namespace Unity.Pipeline.Runtime.Commands
             });
         }
 
-        static string HierarchyPath(Transform node)
+        internal static string HierarchyPath(Transform node)
         {
             var names = new Stack<string>();
             for (; node; node = node.parent)
@@ -116,7 +116,8 @@ namespace Unity.Pipeline.Runtime.Commands
                 {
                     type = part.GetType().FullName,
                     enabled = part is Behaviour behaviour ? (bool?)behaviour.enabled : null,
-                    text
+                    text,
+                    control = RuntimeInteractCommand.State(part)
                 });
             }
             return result;

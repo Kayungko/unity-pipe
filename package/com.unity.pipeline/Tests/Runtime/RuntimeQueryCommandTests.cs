@@ -63,5 +63,27 @@ namespace Unity.Pipeline.Tests.Runtime
         {
             Assert.IsFalse(RuntimeQueryCommand.Query(offset: offset, limit: limit).Success);
         }
+
+        [Test]
+        public void Interaction_RejectsAmbiguousMismatchedAndInactiveNodesBeforeInput()
+        {
+            void Check(string reason, int id, string path)
+            {
+                var task = RuntimeInteractCommand.Interact("click", id, path);
+                Assert.IsTrue(task.IsCompleted, "Selection failures must precede input dispatch.");
+                Assert.IsFalse(task.Result.Success);
+                var error = JObject.FromObject(task.Result.Value);
+                Assert.IsFalse((bool)error["injected"]);
+                if ((string)error["reason"] == "unavailable")
+                    Assert.Ignore("Requires uGUI with active Input System.");
+                Assert.AreEqual(reason, (string)error["reason"]);
+            }
+            Check("missing_target", 0, null);
+            Check("ambiguous", 0, "QueryTestRoot/Same");
+            Check("not_found", first.GetInstanceID(), "QueryTestRoot/Other");
+            Check("unsupported", second.GetInstanceID(), null);
+            root.SetActive(false);
+            Check("inactive", first.GetInstanceID(), "QueryTestRoot/Same");
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 上游基线：`com.unity.pipeline` **0.6.0-exp.1**（Unity Registry tgz，upstream revision `27af91a943315a5702ac7679241399b649d6a20d`），官方要求 Unity 6.0+。扫描证据：`.tmpfiles/upstream-0.6-scan/`（registry `dist-tags.latest` = 0.6.0-exp.1，2026-09-02）。
 
-本仓库 vendored 版本为 **0.6.0-2022.41**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
+本仓库 vendored 版本为 **0.6.0-2022.42**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
 
 版本命名依据：SemVer 比较预发布版本时，纯数字标识符的优先级低于非数字标识符。`2022.2` 低于 `exp.1`。适配包通过 `pkg-install` 写入工程的 `Packages/com.unity.pipeline/`，UPM 使用这个 embedded 包。
 
@@ -53,6 +53,7 @@
 | 构建状态恢复 | `patches/0044-build-status-owner.patch` | 仅主 Editor 可恢复队列并执行构建，防止导入进程初始化时覆盖共享状态 | 在构建预处理阶段启动导入进程，核对成功、失败和主 Editor 队列中断时的 ID 与构建次数 |
 | 运行时输入 | `patches/0045-runtime-input.patch` | 恢复可选程序集引用，以包版本和输入后端同时控制编译。Play Mode 和开发 Player 通过统一命令结果回传失败 | 在 Legacy 无包、新输入和 Both 下检查编译、键鼠事件与 UGUI 回调 |
 | 运行时节点 | `patches/0046-runtime-query.patch` | 通过 Unity 2022 的 FindObjectsByType 查询 GameObject，按可选包版本读取 UGUI 和 TMP 文本 | 复验同路径节点、不同场景、隐藏层级、分页和点击后回读 |
+| 按节点交互 | `patches/0047-runtime-interact.patch` | 检查 EventSystem 射线命中与控件状态，复用 Input System 鼠标事件和 InputField.ProcessEvent，按帧回读 | 在 Play Mode 和 IL2CPP 开发包验证四种控件、遮挡、禁用、字符校验及独立查询 |
 
 守门：根级 `patches_sync_test.go` 断言「upstream+patches 与 vendored 树的实际差异文件集合」完全登记在 patch 链中——改了 vendored 而不重新生成快照会 fail build（对齐 `recipes_sync_test.go` 的治理模式）。
 

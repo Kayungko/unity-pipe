@@ -136,6 +136,12 @@ With Pipeline `0.6.0-2022.41` or later discover `commands --full --query runtime
 
 Zero matches is a successful empty result. For ambiguous paths compare scene, parentId and siblingIndex before selecting an instanceId. Query direct children with parentId. After input, wait for UI processing and read activeSelf, activeInHierarchy and components[].text by instanceId on the same target. Re-discover IDs after reload. Active nodes can still be blocked. Edit Mode and invalid paging return exit 20.
 
+### Interact with a uGUI node
+
+Discover `runtime_interact` on Pipeline `0.6.0-2022.42` or later. Use `runtime_query` to identify one live GameObject. In Play Mode try `upipe exec runtime_interact --project-path <project> --params '{"path":"Canvas/Submit","action":"click"}' --json` or choose `--player-path <player-directory>`. Use `instanceId` for ambiguous paths. Actions are Button `click`, Toggle `toggle`, Slider `slide` with `normalizedValue` (0–1), and uGUI InputField `type` with replacement `text`. Requires InputSystemUIInputModule and an enabled mouse. Never send credentials.
+
+Check `data.result.before`, `after` and `verified`. Re-query `components[].control` or the expected downstream node after callbacks. Exit 20 with `error.data.injected=false` indicates rejection before input. Inspect `reason` and `blockerId`. With `injected=true`, partial changes may persist. Read back before any further action. Never auto-replay or bypass a blocker.
+
 ### Keyboard and pointer input
 
 With Pipeline `0.6.0-2022.40` or later, discover `commands --full --query simulate` on the intended target. In Play Mode use `upipe exec simulate_key --project-path <project> --params '{"key":"Space","action":"press"}' --json`. In a development Player use `upipe exec simulate_pointer --player-path <player-directory> --params '{"x":320,"y":240,"action":"click"}' --json`. Both commands support either target. Use game pixels from the bottom left. Pair explicit `down` with `up`.
