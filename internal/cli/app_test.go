@@ -251,6 +251,53 @@ func TestRecompilePollingEndToEnd(t *testing.T) {
 	}
 }
 
+func TestRecompileReloadResponse(t *testing.T) {
+	defer protocol.SetReloadLadder(protocol.ReloadLadder)
+	t.Setenv("UPIPE_RELOAD_LADDER", "1ms,1ms,1ms")
+	for _, tc := range []struct {
+		name        string
+		replies     []string
+		code, polls int
+	}{
+		{"recover", []string{"", `{"success":true,"result":`}, 0, 3},
+		{"invalid", []string{`{"success":!}`}, protocol.ExitProtocol, 1},
+		{"exhausted", []string{"", "", ""}, protocol.ExitProtocol, 3},
+		{"trigger lost", nil, protocol.ExitProtocol, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMockEditor(t)
+			triggers, polls := 0, 0
+			m.execHandler = func(command string, params map[string]any, _ bool) (int, string) {
+				switch command {
+				case "recompile":
+					triggers++
+					if tc.replies == nil {
+						return 200, ""
+					}
+					return 200, `{"success":true,"result":{"runId":"run-42"}}`
+				case "recompile_status":
+					if params["run_id"] != "run-42" {
+						t.Errorf("lost run ID: %v", params)
+					}
+					polls++
+					if polls <= len(tc.replies) {
+						return 200, tc.replies[polls-1]
+					}
+					return 200, `{"success":true,"result":{"runId":"run-42","status":"completed","failed":false,"errors":[]}}`
+				}
+				return 400, "{}"
+			}
+			code, env := runCLI(t, "--project-path", m.project, "--json", "recompile")
+			if code != tc.code || triggers != 1 || polls != tc.polls {
+				t.Fatalf("exit=%d triggers=%d polls=%d env=%v", code, triggers, polls, env)
+			}
+			if tc.replies == nil && env["error"].(map[string]any)["data"].(map[string]any)["outcome"] != "unknown" {
+				t.Fatalf("lost outcome: %v", env)
+			}
+		})
+	}
+}
+
 func TestRecompileCompletedWithCompilerErrors(t *testing.T) {
 	m := newMockEditor(t)
 	m.execHandler = func(command string, _ map[string]any, _ bool) (int, string) {

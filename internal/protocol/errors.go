@@ -25,6 +25,8 @@ const (
 // the exit code, a short machine-readable kind, and optional structured data
 // (e.g. the compile error list of a failed recompile).
 type UpipeError struct {
+	incompleteRead bool // internal reload retry hint, never serialized
+
 	Code       int          `json:"code"`
 	Kind       string       `json:"kind"`
 	Message    string       `json:"message"`
