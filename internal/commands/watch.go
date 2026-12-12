@@ -38,8 +38,11 @@ type watchRound struct {
 func WatchCommand() SubCommand {
 	return SubCommand{
 		Name:     "watch",
-		Synopsis: "watch source files and run filtered tests: upipe watch test --project-path DIR --unity PATH --filter NAME --output-dir DIR",
+		Synopsis: "watch preview with a live Editor, or run filtered tests: upipe watch test --project-path DIR --unity PATH --filter NAME --output-dir DIR",
 		Run: func(rt *Runtime, args []string) (any, error) {
+			if len(args) > 0 && args[0] == "preview" {
+				return liveWatchCommand("preview").Run(rt, args[1:])
+			}
 			flags := newFlagSet("upipe watch")
 			unity := flags.String("unity", "", "path to the Unity Editor executable")
 			assets := flags.Bool("assets", false, "include saved visual assets")

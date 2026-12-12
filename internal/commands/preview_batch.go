@@ -121,27 +121,37 @@ func readPreviewBatch(path, output string) (previewBatchConfig, error) {
 	if err != nil {
 		return spec, err
 	}
+	if err := decodeManifest(full, &spec); err != nil {
+		return spec, err
+	}
+	return preparePreviewBatch(spec, full, output)
+}
+func decodeManifest(full string, target any) error {
 	file, err := os.Open(full)
 	if err != nil {
-		return spec, err
+		return err
 	}
 	defer file.Close()
 	const limit = 1 << 20
 	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
-		return spec, err
+		return err
 	}
 	if len(raw) > limit {
-		return spec, fmt.Errorf("manifest exceeds 1 MiB")
+		return fmt.Errorf("manifest exceeds 1 MiB")
 	}
 	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&spec); err != nil {
-		return spec, fmt.Errorf("invalid manifest: %w", err)
+	if err := dec.Decode(target); err != nil {
+		return fmt.Errorf("invalid manifest: %w", err)
 	}
 	if dec.Decode(new(json.RawMessage)) != io.EOF {
-		return spec, fmt.Errorf("manifest must contain one JSON object")
+		return fmt.Errorf("manifest must contain one JSON object")
 	}
+	return nil
+}
+func preparePreviewBatch(spec previewBatchConfig, full, output string) (previewBatchConfig, error) {
+	var err error
 	if spec.PlayerExe == "" || !strings.EqualFold(filepath.Ext(spec.PlayerExe), ".exe") || len(spec.Cases) == 0 {
 		return spec, fmt.Errorf("set playerExe to a Windows Player executable and supply at least one case")
 	}
