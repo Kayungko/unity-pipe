@@ -117,7 +117,9 @@ func TestSubCommandHelpPrintsUsage(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Usage: upipe commands [flags] [args]",
-		"list the commands exposed by the connected editor instance",
+		"list commands on the connected Editor or Player",
+		"-effect",
+		"read_only, stateful, destructive or unknown",
 		"-query",
 		"-full",
 	} {

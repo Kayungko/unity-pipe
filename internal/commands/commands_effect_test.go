@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/Kayungko/unity-pipe/internal/options"
 	"github.com/Kayungko/unity-pipe/internal/protocol"
 )
 
@@ -28,26 +27,8 @@ func TestCommandsEffect(t *testing.T) {
 		{"positional", []string{"anything", "--effect", "unknown"}, "", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			calls := 0
-			client := &protocol.PipelineClient{
-				Source: func() (*protocol.InstanceDescriptor, error) { return &protocol.InstanceDescriptor{Port: 7802}, nil },
-				Transport: consoleTransport(func(req protocol.Request) (protocol.Response, error) {
-					calls++
-					u, e := url.Parse(req.Path)
-					if e != nil || u.Path != "/api/commands" || req.Method != "GET" {
-						t.Fatal(req.Path)
-					}
-					q := u.Query()
-					if tc.name == "grouped" && (q.Get("detail") != "full" || q.Get("group_by") != "tag" || q.Get("tag") != "runtime/input" || q.Get("query") != "A & B" || q.Get("effect") != "read_only") {
-						t.Fatal(q)
-					}
-					if tc.name == "original" && q.Has("effect") {
-						t.Fatal(q)
-					}
-					return protocol.Response{StatusCode: 200, Body: []byte(tc.body)}, nil
-				}),
-			}
-			got, err := CommandsCommand().Run(&Runtime{Opts: &options.Options{}, Client: client}, tc.args)
+			tr := &scriptedTransport{steps: []protocol.Response{{StatusCode: 200, Body: []byte(tc.body)}}}
+			got, err := CommandsCommand().Run(newJobRuntime(tr, 0), tc.args)
 			if tc.code == 0 {
 				if err != nil || string(got.(json.RawMessage)) != tc.body {
 					t.Fatal(got, err)
@@ -55,8 +36,26 @@ func TestCommandsEffect(t *testing.T) {
 			} else if err == nil || protocol.AsUpipeError(err).Code != tc.code {
 				t.Fatal(err)
 			}
-			if (tc.code == 2 && calls != 0) || (tc.code != 2 && calls != 1) {
-				t.Fatal(calls)
+			if tc.code == 2 {
+				if tr.calls != 0 {
+					t.Fatal(tr.calls)
+				}
+				return
+			}
+			u, e := url.Parse(tr.last.Path)
+			if e != nil || u.Path != "/api/commands" || tr.last.Method != "GET" {
+				t.Fatal(tr.last.Path)
+			}
+			q := u.Query()
+			if tc.name == "grouped" && (q.Get("detail") != "full" || q.Get("group_by") != "tag" ||
+				q.Get("tag") != "runtime/input" || q.Get("query") != "A & B" || q.Get("effect") != "read_only") {
+				t.Fatal(q)
+			}
+			if tc.name == "original" && q.Has("effect") {
+				t.Fatal(q)
+			}
+			if tr.calls != 1 {
+				t.Fatal(tr.calls)
 			}
 		})
 	}
