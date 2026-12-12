@@ -7,11 +7,11 @@ using Newtonsoft.Json.Linq;
 namespace Unity.Pipeline.Models
 {
     /// <summary>
-    /// JSON converter for <see cref="ObjectRef"/> that accepts BOTH a structured object
-    /// (all six fields via their JSON property names) AND a single canonical string handle.
+    /// JSON converter for <see cref="ObjectRef"/> accepting a structured object,
+    /// a string handle or a bare integer instance ID.
     ///
-    /// The MCP tool schemas intentionally expose object-reference parameters as plain strings, so an
-    /// agent typically passes e.g. <c>"target": "/Player"</c> or <c>"target": "GlobalObjectId_V1-..."</c>.
+    /// A string handle is a supported alternative to a structured reference or bare instance ID.
+    /// An agent may pass e.g. <c>"target": "/Player"</c> or <c>"target": "GlobalObjectId_V1-..."</c>.
     /// Without this converter, Newtonsoft's <c>ToObject&lt;ObjectRef&gt;()</c> (used by
     /// <c>BasePipelineServer.ExtractCommandParameters</c>) gets a JValue(string), returns null, and the
     /// command fails Required-parameter validation. This converter coerces the string into the matching

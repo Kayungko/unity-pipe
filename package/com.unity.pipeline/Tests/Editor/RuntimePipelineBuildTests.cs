@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -14,6 +15,28 @@ using UnityEngine.TestTools;
 
 namespace Unity.Pipeline.Tests.Editor
 {
+    class DevelopmentBuildOptionsTests
+    {
+        [TestCase(false, BuildOptions.Development | BuildOptions.DetailedBuildReport, true)]
+        [TestCase(true, BuildOptions.None, false)]
+        [TestCase(true, BuildOptions.DetailedBuildReport, false)]
+        public void UsesPerBuildOptions(bool setting, BuildOptions options, bool expected)
+        {
+            var previous = EditorUserBuildSettings.development;
+            try
+            {
+                EditorUserBuildSettings.development = setting;
+                Assert.AreEqual(expected, PipelineRuntimeBuildProcessor.IsDevelopmentBuild(options));
+                Assert.AreEqual(setting, PipelineRuntimeBuildProcessor.IsDevelopmentBuild(null));
+                Assert.AreEqual(setting, EditorUserBuildSettings.development);
+            }
+            finally
+            {
+                EditorUserBuildSettings.development = previous;
+            }
+        }
+    }
+
     /// <summary>
     /// Tests for Pipeline runtime build support using RuntimePipelineConfig. Validates build
     /// processor behavior and the transient RuntimePipelineConfig/RuntimePipelineBuildInfo asset
@@ -228,7 +251,7 @@ namespace Unity.Pipeline.Tests.Editor
         }
 
         // The enableInBuilds-without-Development-Build security warning/dialog
-        // (PipelineRuntimeBuildProcessor's !EditorUserBuildSettings.development branch) is
+        // (PipelineRuntimeBuildProcessor's non-development branch) is
         // deliberately not covered here: exercising it for real would pop a modal dialog and block
         // the live Editor. Verified manually instead.
     }
@@ -359,3 +382,4 @@ namespace Unity.Pipeline.Tests.Editor
         }
     }
 }
+#endif

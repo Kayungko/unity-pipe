@@ -97,7 +97,7 @@ func (c *PipelineClient) exchange(req Request, operation string) (Response, erro
 			return resp, ErrBusy(msg, data)
 		}
 		msg := firstNonEmpty(env.ErrorDetails, env.Error, fmt.Sprintf("HTTP %d from %s", resp.StatusCode, req.Path))
-		failure := &UpipeError{Code: ExitCommandFailed, Kind: "CommandFailed", Message: msg}
+		failure := &UpipeError{Code: ExitCommandFailed, Kind: "CommandFailed", Message: msg, HTTPStatus: resp.StatusCode}
 		if json.Valid(resp.Body) {
 			failure.Data = json.RawMessage(resp.Body)
 		}

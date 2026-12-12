@@ -34,3 +34,40 @@ func TestWaitReadyChecksMainThreadGateAcrossReload(t *testing.T) {
 		t.Fatalf("readiness after reload: %+v, %v after %d requests", result, err, transport.calls)
 	}
 }
+
+func TestWaitReadyStatusDuringReload(t *testing.T) {
+	project := t.TempDir()
+	bad := protocol.Response{StatusCode: 400, Body: []byte("Bad Request")}
+	good := execResp(`{"phase":"ready","editorState":{"codeLoadCount":2}}`)
+	matched := execResp(`{"success":true,"result":{"status":"matched"}}`)
+	for _, tc := range []struct {
+		name  string
+		steps []protocol.Response
+		code  int
+	}{
+		{"one bare status 400", []protocol.Response{bad, good, good, matched, good}, 0},
+		{"final probe 400", []protocol.Response{good, good, matched, bad, good, good, matched, good}, 0},
+		{"persistent 400", []protocol.Response{bad, bad}, 20},
+		{"reported error", []protocol.Response{{StatusCode: 400, Body: []byte(`{"error":"invalid status"}`)}}, 20},
+		{"main thread failure", []protocol.Response{good, good, bad}, 20},
+		{"authentication", []protocol.Response{{StatusCode: 401}}, 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tr := &scriptedExecTransport{steps: tc.steps}
+			rt := &Runtime{ProjectPath: project, Client: &protocol.PipelineClient{Transport: tr, Source: func() (*protocol.InstanceDescriptor, error) {
+				return &protocol.InstanceDescriptor{ProjectPath: project, Pid: os.Getpid(), Port: 7810, Mode: "editor", EvalToken: "test"}, nil
+			}}}
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			out, err := waitEditorReady(ctx, rt, -1)
+			code := 0
+			if err != nil {
+				code = protocol.AsUpipeError(err).Code
+			}
+			if code != tc.code || tr.calls != len(tc.steps) || (code == 0 && out.Phase != "ready") {
+				t.Fatalf("code=%d, calls=%d, phase=%s, error=%v", code, tr.calls, out.Phase, err)
+			}
+		})
+	}
+}

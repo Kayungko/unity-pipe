@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -16,10 +17,12 @@ import (
 func WaitCommand() SubCommand {
 	return SubCommand{
 		Name:     "wait",
-		Synopsis: "upipe wait ready | wait test --run-id ID | wait runtime --condition KIND",
+		Synopsis: "upipe wait ready | wait compile | wait build | wait operation | wait test --run-id ID | wait runtime --condition KIND",
 		Run: func(rt *Runtime, args []string) (any, error) {
 			if len(args) > 0 {
 				switch args[0] {
+				case "compile", "build", "operation":
+					return waitOperationCommand(args[0]).Run(rt, args[1:])
 				case "ready":
 					return waitReadyCommand().Run(rt, args[1:])
 				case "test":
@@ -33,7 +36,7 @@ func WaitCommand() SubCommand {
 			if _, err := parseArgs(flags, args); err != nil {
 				return nil, usageErr("wait: " + err.Error())
 			}
-			return nil, usageErr("wait: expected 'ready', 'test' or 'runtime'")
+			return nil, usageErr("wait: expected ready, compile, build, operation, test or runtime")
 		},
 	}
 }
@@ -99,6 +102,20 @@ func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorRea
 	defer tick.Stop()
 	client := *rt.Client
 	client.Context = ctx
+	// A domain reload can briefly answer GET /api/status with a bare 400.
+	// Allow one fresh descriptor probe, never a retry of a rejected command.
+	retriedBadStatus := false
+	retryProbe := func(err error) bool {
+		if out.Phase == "blocked_by_dialog" {
+			return false
+		}
+		failure := protocol.AsUpipeError(err)
+		if out.Phase == "connecting" && !retriedBadStatus && failure.HTTPStatus == http.StatusBadRequest && failure.Data == nil {
+			retriedBadStatus = true
+			return true
+		}
+		return retryEditorReady(err)
+	}
 	var pinnedPID int
 	var previous readyGeneration
 	for ctx.Err() == nil {
@@ -124,7 +141,7 @@ func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorRea
 			if ctx.Err() != nil {
 				break
 			}
-			if err != nil && (out.Phase == "blocked_by_dialog" || !retryEditorReady(err)) {
+			if err != nil && !retryProbe(err) {
 				return out, err
 			}
 			if ready {
@@ -137,7 +154,7 @@ func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorRea
 					if ctx.Err() != nil {
 						break
 					}
-					if err != nil && (out.Phase == "blocked_by_dialog" || !retryEditorReady(err)) {
+					if err != nil && !retryProbe(err) {
 						return out, err
 					}
 					fresh, sourceErr := rt.Client.Source()

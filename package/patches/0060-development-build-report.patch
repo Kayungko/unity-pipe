@@ -1,0 +1,92 @@
+diff --git a/com.unity.pipeline/Editor/BuildProcessors/PipelineRuntimeBuildProcessor.cs b/com.unity.pipeline/Editor/BuildProcessors/PipelineRuntimeBuildProcessor.cs
+index a8469b2..641a55f 100644
+--- a/com.unity.pipeline/Editor/BuildProcessors/PipelineRuntimeBuildProcessor.cs
++++ b/com.unity.pipeline/Editor/BuildProcessors/PipelineRuntimeBuildProcessor.cs
+@@ -48,6 +48,10 @@ namespace Unity.Pipeline.Editor.BuildProcessors
+         private const int DialogChoiceCancel = 1;
+         private const int DialogChoiceDisablePipeline = 2;
+
++        // BuildPipeline.BuildPlayer may override the Development checkbox for one build.
++        internal static bool IsDevelopmentBuild(BuildOptions? options) =>
++            options?.HasFlag(BuildOptions.Development) ?? EditorUserBuildSettings.development;
++
+         /// <summary>Verify bundled DLL integrity and validate runtime pipeline configuration before a build.</summary>
+ #if UNITY_6000_3_OR_NEWER
+         /// <param name="ctx">The build callback context.</param>
+@@ -105,7 +109,11 @@ namespace Unity.Pipeline.Editor.BuildProcessors
+                 // (including remote code execution) in whatever build this is. A non-development
+                 // build is a release build, so warn regardless of whether the port/etc. also
+                 // happened to warn.
++#if UNITY_6000_3_OR_NEWER
+                 if (!EditorUserBuildSettings.development)
++#else
++                if (!IsDevelopmentBuild(report?.summary.options))
++#endif
+                 {
+                     const string message = "SECURITY RISK: enableInBuilds is on but this is not a Development " +
+                         "Build. The Pipeline HTTP server, including remote code execution, will ship in this " +
+diff --git a/com.unity.pipeline/Tests/Editor/RuntimePipelineBuildTests.cs b/com.unity.pipeline/Tests/Editor/RuntimePipelineBuildTests.cs
+index 0e9650d..fe2c13e 100644
+--- a/com.unity.pipeline/Tests/Editor/RuntimePipelineBuildTests.cs
++++ b/com.unity.pipeline/Tests/Editor/RuntimePipelineBuildTests.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System.Collections.Generic;
+ using System.IO;
+ using System.Linq;
+@@ -14,6 +15,28 @@ using UnityEngine.TestTools;
+
+ namespace Unity.Pipeline.Tests.Editor
+ {
++    class DevelopmentBuildOptionsTests
++    {
++        [TestCase(false, BuildOptions.Development | BuildOptions.DetailedBuildReport, true)]
++        [TestCase(true, BuildOptions.None, false)]
++        [TestCase(true, BuildOptions.DetailedBuildReport, false)]
++        public void UsesPerBuildOptions(bool setting, BuildOptions options, bool expected)
++        {
++            var previous = EditorUserBuildSettings.development;
++            try
++            {
++                EditorUserBuildSettings.development = setting;
++                Assert.AreEqual(expected, PipelineRuntimeBuildProcessor.IsDevelopmentBuild(options));
++                Assert.AreEqual(setting, PipelineRuntimeBuildProcessor.IsDevelopmentBuild(null));
++                Assert.AreEqual(setting, EditorUserBuildSettings.development);
++            }
++            finally
++            {
++                EditorUserBuildSettings.development = previous;
++            }
++        }
++    }
++
+     /// <summary>
+     /// Tests for Pipeline runtime build support using RuntimePipelineConfig. Validates build
+     /// processor behavior and the transient RuntimePipelineConfig/RuntimePipelineBuildInfo asset
+@@ -228,7 +251,7 @@ namespace Unity.Pipeline.Tests.Editor
+         }
+
+         // The enableInBuilds-without-Development-Build security warning/dialog
+-        // (PipelineRuntimeBuildProcessor's !EditorUserBuildSettings.development branch) is
++        // (PipelineRuntimeBuildProcessor's non-development branch) is
+         // deliberately not covered here: exercising it for real would pop a modal dialog and block
+         // the live Editor. Verified manually instead.
+     }
+@@ -359,3 +382,4 @@ namespace Unity.Pipeline.Tests.Editor
+         }
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 7855cda..f09998c 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.54",
++  "version": "0.6.0-2022.55",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

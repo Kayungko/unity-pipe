@@ -113,11 +113,13 @@ func BuildCommand() SubCommand {
 }
 
 type buildState struct {
-	Status  string
-	BuildID string
-	Result  string
-	Message string
-	Valid   *bool
+	Status      string
+	BuildID     string
+	Result      string
+	Message     string
+	Valid       *bool
+	TotalErrors int
+	Errors      []json.RawMessage
 }
 
 func parseBuildState(raw json.RawMessage) (json.RawMessage, buildState, error) {
@@ -151,6 +153,10 @@ func (rt *Runtime) waitForBuild(id string) (any, error) {
 		case "completed":
 			switch strings.ToLower(status.Result) {
 			case "succeeded":
+				// Unity 2022 can report Succeeded alongside assertions in the build steps.
+				if status.TotalErrors > 0 || len(status.Errors) > 0 {
+					return protocol.PollStep{}, buildFailure(body, "Unity reported Succeeded but the build report contains errors")
+				}
 			case "cancelled", "canceled":
 				failure := protocol.ErrJobCancelled("Unity cancelled the build")
 				failure.Data = body
@@ -164,7 +170,7 @@ func (rt *Runtime) waitForBuild(id string) (any, error) {
 			return protocol.PollStep{}, protocol.ErrProtocol(fmt.Sprintf("unexpected build status %q", status.Status))
 		}
 		return protocol.PollStep{Status: status.Status, Body: body}, nil
-	}, protocol.PollConfig{TerminalOK: []string{"completed"}, Deadline: rt.Opts.Timeout}, nil, nil)
+	}, protocol.PollConfig{TerminalOK: []string{"completed"}, Deadline: rt.Opts.Timeout}, rt.Client.Sleep, nil)
 	if err != nil {
 		failure := protocol.AsUpipeError(err)
 		if rt.Client.Context != nil && rt.Client.Context.Err() != nil &&

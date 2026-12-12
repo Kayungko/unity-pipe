@@ -55,6 +55,10 @@ func TestWatchSnapshotTracksAuthoringFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	all, err := scanWatchFiles(context.Background(), project, true)
+	if err != nil || len(all) != 5 || all[filepath.Join(project, "Assets", "Texture.png")].size == 0 {
+		t.Fatalf("assets=%v %v", all, err)
+	}
 	want := []string{"Assets/Subfolder/Test.cs", "Assets/Tests.asmdef", "Packages/manifest.json", "Packages/test-package/package.json"}
 	files, err := readWatchFiles(context.Background(), project)
 	if err != nil || len(files) != len(want) {

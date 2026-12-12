@@ -48,6 +48,10 @@ namespace Unity.Pipeline.Editor.BuildProcessors
         private const int DialogChoiceCancel = 1;
         private const int DialogChoiceDisablePipeline = 2;
 
+        // BuildPipeline.BuildPlayer may override the Development checkbox for one build.
+        internal static bool IsDevelopmentBuild(BuildOptions? options) =>
+            options?.HasFlag(BuildOptions.Development) ?? EditorUserBuildSettings.development;
+
         /// <summary>Verify bundled DLL integrity and validate runtime pipeline configuration before a build.</summary>
 #if UNITY_6000_3_OR_NEWER
         /// <param name="ctx">The build callback context.</param>
@@ -105,7 +109,11 @@ namespace Unity.Pipeline.Editor.BuildProcessors
                 // (including remote code execution) in whatever build this is. A non-development
                 // build is a release build, so warn regardless of whether the port/etc. also
                 // happened to warn.
+#if UNITY_6000_3_OR_NEWER
                 if (!EditorUserBuildSettings.development)
+#else
+                if (!IsDevelopmentBuild(report?.summary.options))
+#endif
                 {
                     const string message = "SECURITY RISK: enableInBuilds is on but this is not a Development " +
                         "Build. The Pipeline HTTP server, including remote code execution, will ship in this " +

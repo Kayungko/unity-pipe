@@ -50,6 +50,7 @@ namespace Unity.Pipeline.Editor.Commands
             RegexOptions.CultureInvariant);
         static bool s_StrictBatch;
         static string s_StrictRunId;
+        static string s_RunId;
         static FileStream s_StrictLog;
         static long s_StrictLogOffset;
 
@@ -109,7 +110,23 @@ namespace Unity.Pipeline.Editor.Commands
                 }
             }
 
-            WriteStatus("triggered", false, null);
+            if (EditorApplication.isCompiling || s_RunId != null)
+                throw new InvalidOperationException("Script compilation already in progress. Wait for it to finish.");
+            var id = s_RunId = Guid.NewGuid().ToString("N");
+            try
+            {
+                WriteStatus("triggered", false, null);
+                return RefreshScripts(id);
+            }
+            finally
+            {
+                if (!EditorApplication.isCompiling)
+                    s_RunId = null;
+            }
+        }
+
+        static object RefreshScripts(string id)
+        {
 
             // Trigger asset import + compilation.
             AssetDatabase.Refresh();
@@ -117,7 +134,7 @@ namespace Unity.Pipeline.Editor.Commands
             if (EditorApplication.isCompiling)
             {
                 // compilationStarted has written "compiling"; a domain reload will follow on success.
-                return new { status = "compiling", message = "Recompilation started. Poll recompile_status until completed." };
+                return new { status = "compiling", runId = id, message = "Recompilation started. Poll recompile_status until completed." };
             }
 
             // An unchanged script can still have errors from the last compile.
@@ -125,29 +142,30 @@ namespace Unity.Pipeline.Editor.Commands
             {
                 var errors = s_Errors.ToArray();
                 WriteStatus("completed", true, errors);
-                return new { status = "completed", failed = true, errors };
+                return new { status = "completed", runId = id, failed = true, errors };
             }
 
             // Nothing needed recompilation, and the last compile succeeded.
             WriteStatus("up_to_date", false, null);
-            return new { status = "up_to_date", message = "No scripts needed recompilation." };
+            return new { status = "up_to_date", runId = id, message = "No scripts needed recompilation." };
         }
 
         [CliCommand("recompile_status", "Get the status of the last recompile: idle | triggered | compiling | completed | up_to_date.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "scripts/compile" })]
         public static string RecompileStatus(
-            [CliArg("run_id", "Strict compilation Run ID returned by recompile.")] string runId = null)
+            [CliArg("run_id", "Compilation Run ID returned by recompile.")] string runId = null)
         {
             lock (s_StatusLock)
             {
                 if (runId != null)
                 {
-                    if (File.Exists(StrictStatusFile))
+                    foreach (var file in new[] { StatusFile, StrictStatusFile })
                     {
-                        var body = File.ReadAllText(StrictStatusFile);
+                        if (!File.Exists(file)) continue;
+                        var body = File.ReadAllText(file);
                         if ((string)JObject.Parse(body)["runId"] == runId)
                             return body;
                     }
-                    throw new ArgumentException("No retained strict compilation matches the requested Run ID.");
+                    throw new ArgumentException("No retained compilation matches the requested Run ID.");
                 }
 
                 if (File.Exists(StatusFile))
@@ -177,6 +195,7 @@ namespace Unity.Pipeline.Editor.Commands
             // Written before the domain reload, so it persists for pollers after the reload.
             var errors = s_Errors.ToArray();
             WriteStatus("completed", errors.Length > 0, errors);
+            s_RunId = null;
             if (s_StrictRunId != null)
             {
                 try
@@ -253,7 +272,7 @@ namespace Unity.Pipeline.Editor.Commands
         {
             try
             {
-                var payload = new { status, failed, errors = errors ?? Array.Empty<string>() };
+                var payload = new { status, runId = s_RunId, failed, errors = errors ?? Array.Empty<string>() };
                 lock (s_StatusLock)
                     File.WriteAllText(StatusFile, JsonConvert.SerializeObject(payload));
             }

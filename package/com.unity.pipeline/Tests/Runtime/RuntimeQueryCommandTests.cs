@@ -99,6 +99,81 @@ namespace Unity.Pipeline.Tests.Runtime
         static int Read() => 1;
     }
 
+    // Build this test assembly without a dependency on the optional URP package.
+    public class RuntimeCaptureStackTests
+    {
+        Camera root;
+        Camera overlay;
+        System.Type dataType;
+        System.Reflection.MethodInfo resolve;
+
+        [SetUp]
+        public void CreateCameras()
+        {
+            dataType = System.Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            var pipeline = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            if (dataType == null || !pipeline || pipeline.GetType().FullName != "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset")
+                Assert.Ignore("Requires an active URP project.");
+            resolve = typeof(RuntimeScreenshotCommand).GetMethod("ResolveStack",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.IsNotNull(resolve);
+            root = new GameObject("Base").AddComponent<Camera>();
+            overlay = new GameObject("Overlay").AddComponent<Camera>();
+        }
+
+        [TearDown]
+        public void DestroyCameras()
+        {
+            if (root) Object.DestroyImmediate(root.gameObject);
+            if (overlay) Object.DestroyImmediate(overlay.gameObject);
+        }
+
+        void ConfigureOverlay(bool attach)
+        {
+            var role = dataType.GetProperty("renderType");
+            role.SetValue(overlay.gameObject.AddComponent(dataType), System.Enum.Parse(role.PropertyType, "Overlay"));
+            if (attach)
+            {
+                var data = root.gameObject.AddComponent(dataType);
+                var stack = (System.Collections.Generic.List<Camera>)dataType.GetProperty("cameraStack").GetValue(data);
+                Assert.IsNotNull(stack, "The test renderer must support camera stacking.");
+                stack.Add(overlay);
+            }
+        }
+
+        [Test]
+        public void CameraWithoutAdditionalDataIsAnImplicitBase()
+        {
+            var args = new object[] { new[] { root }, null };
+            Assert.AreSame(root, resolve.Invoke(null, args));
+            Assert.AreSame(root, args[1]);
+        }
+
+        [Test]
+        public void UIRendersOnLastActiveCameraEvenWhenEnumerationIsReversed()
+        {
+            ConfigureOverlay(true);
+            var args = new object[] { new[] { overlay, root }, null };
+            Assert.AreSame(root, resolve.Invoke(null, args));
+            Assert.AreSame(overlay, args[1]);
+            overlay.enabled = false;
+            args[0] = new[] { root };
+            Assert.AreSame(root, resolve.Invoke(null, args));
+            Assert.AreSame(root, args[1]);
+        }
+
+        [TestCase(false, "exactly one")]
+        [TestCase(true, "outside")]
+        public void RejectsSecondBaseOrUnownedOverlay(bool makeOverlay, string reason)
+        {
+            if (makeOverlay) ConfigureOverlay(false);
+            var error = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+                resolve.Invoke(null, new object[] { new[] { root, overlay }, null }));
+            Assert.IsInstanceOf<System.InvalidOperationException>(error.InnerException);
+            StringAssert.Contains(reason, error.InnerException.Message);
+        }
+    }
+
     public class RuntimeQueryCommandTests
     {
         GameObject root;

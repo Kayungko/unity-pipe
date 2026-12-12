@@ -25,61 +25,76 @@ func RecompileCommand() SubCommand {
 			if *strict && *noWait {
 				return nil, usageErr("recompile: --strict requires waiting for the compiler result")
 			}
-			statusParams := map[string]any{}
+			var id string
 			if *strict {
 				runID, err := startStrictRecompile(rt)
 				if err != nil {
 					return nil, err
 				}
-				statusParams["run_id"] = runID
+				id = runID
 			} else {
 				trigger, err := rt.execSimple("recompile", map[string]any{})
 				if err != nil || *noWait {
 					return trigger, err
 				}
+				var receipt struct{ RunID string }
+				if json.Unmarshal(protocol.UnwrapJSONString(trigger.Result), &receipt) == nil {
+					id = receipt.RunID
+				}
 			}
 
-			result, err := rt.pollCommandWithParams("recompile_status", statusParams, protocol.PollConfig{
-				TerminalOK:   []string{"completed", "up_to_date"},
-				TerminalFail: []string{"failed"},
-			})
-			if err != nil {
-				return nil, err
-			}
-			// The Editor writes "completed" when compilation ends, including
-			// failed compiles. Polling only observes the end of the operation.
-			var detail struct {
-				Failed          bool              `json:"failed"`
-				RunID           string            `json:"runId"`
-				Errors          []string          `json:"errors"`
-				DiagnosticError string            `json:"diagnosticError"`
-				Warnings        []json.RawMessage `json:"warnings"`
-			}
-			if err := json.Unmarshal(result.Body, &detail); err != nil {
-				return nil, protocol.ErrProtocol("recompile_status returned an invalid result: " + err.Error())
-			}
-			if *strict && (detail.RunID != statusParams["run_id"] || result.Status != "completed" || detail.Warnings == nil) {
-				return nil, protocol.ErrProtocol("recompile_status did not return the requested strict compilation result")
-			}
-			if detail.Failed {
-				message := "script compilation failed"
-				if *strict && detail.DiagnosticError != "" {
-					message = "could not read strict compiler diagnostics: " + detail.DiagnosticError
-				} else if *strict && len(detail.Errors) == 0 && len(detail.Warnings) > 0 {
-					message = "strict script compilation reported warnings"
-				}
-				return nil, protocol.ErrCommandFailed(&protocol.ExecResponse{
-					Error:  message,
-					Result: result.Body,
-				})
-			}
-			return map[string]any{
-				"status":   result.Status,
-				"detail":   json.RawMessage(result.Body),
-				"attempts": result.Attempts,
-			}, nil
+			return rt.waitCompile(id, *strict)
 		},
 	}
+}
+
+func (rt *Runtime) waitCompile(id string, strict bool) (any, error) {
+	statusParams := map[string]any{}
+	if id != "" {
+		statusParams["run_id"] = id
+	}
+	result, err := rt.pollCommandWithParams("recompile_status", statusParams, protocol.PollConfig{
+		TerminalOK:   []string{"completed", "up_to_date"},
+		TerminalFail: []string{"failed"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The Editor writes "completed" when compilation ends, including
+	// failed compiles. Polling only observes the end of the operation.
+	var detail struct {
+		Failed          bool              `json:"failed"`
+		RunID           string            `json:"runId"`
+		Errors          []string          `json:"errors"`
+		DiagnosticError string            `json:"diagnosticError"`
+		Warnings        []json.RawMessage `json:"warnings"`
+	}
+	if err := json.Unmarshal(result.Body, &detail); err != nil {
+		return nil, protocol.ErrProtocol("recompile_status returned an invalid result: " + err.Error())
+	}
+	if id != "" && detail.RunID != id {
+		return nil, protocol.ErrProtocol("compilation reply did not match the requested run ID; rebuild or upgrade Pipeline")
+	}
+	if strict && (result.Status != "completed" || detail.Warnings == nil) {
+		return nil, protocol.ErrProtocol("recompile_status did not return the requested strict compilation result")
+	}
+	if detail.Failed {
+		message := "script compilation failed"
+		if strict && detail.DiagnosticError != "" {
+			message = "could not read strict compiler diagnostics: " + detail.DiagnosticError
+		} else if strict && len(detail.Errors) == 0 && len(detail.Warnings) > 0 {
+			message = "strict script compilation reported warnings"
+		}
+		return nil, protocol.ErrCommandFailed(&protocol.ExecResponse{
+			Error:  message,
+			Result: result.Body,
+		})
+	}
+	return map[string]any{
+		"status":   result.Status,
+		"detail":   json.RawMessage(result.Body),
+		"attempts": result.Attempts,
+	}, nil
 }
 
 func startStrictRecompile(rt *Runtime) (string, error) {
@@ -129,5 +144,5 @@ func (rt *Runtime) pollCommandWithParams(command string, params map[string]any, 
 			Status: protocol.ExtractStatus(body),
 			Body:   body,
 		}, nil
-	}, cfg, nil, nil)
+	}, cfg, rt.Client.Sleep, nil)
 }

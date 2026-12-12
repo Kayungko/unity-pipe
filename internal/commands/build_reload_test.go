@@ -43,6 +43,10 @@ func TestBuildReloadOnlyRetriesStatus(t *testing.T) {
 		code           int
 	}{
 		{"success", `{"buildId":"b1","status":"completed","result":"Succeeded"}`, 0},
+		{"warnings only", `{"buildId":"b1","status":"completed","result":"Succeeded","totalErrors":0,"errors":[],"totalWarnings":2}`, 0},
+		{"contradictory summary", `{"buildId":"b1","status":"completed","result":"Succeeded","totalErrors":1}`, 20},
+		{"step assertion", `{"buildId":"b1","status":"completed","result":"Succeeded","totalErrors":0,"errors":[{"message":"Assertion failed"}]}`, 20},
+		{"cancelled with errors", `{"buildId":"b1","status":"completed","result":"Cancelled","totalErrors":1}`, 22},
 		{"failed", `{"buildId":"b1","status":"completed","result":"Failed","totalErrors":1}`, 20},
 		{"interrupted", `{"buildId":"b1","status":"interrupted","message":"queue lost"}`, 20},
 		{"cancelled", `{"buildId":"b1","status":"completed","result":"Cancelled"}`, 22},

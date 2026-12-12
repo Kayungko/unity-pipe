@@ -16,9 +16,31 @@ The strongest supported effect is declared per command. `read_only` inspects sta
 
 With CLI v0.6.1 use `upipe help <name> --inputs --json` on the selected target. Inspect `data.parameters` for required flags, defaults, choices and enumInfo. Read `data.inputSchema.properties` for nested fields and array items. Without `--inputs`, schema remains a string. Older packages can omit hints. Never invent missing choices.
 
+Pipeline 0.6.0-2022.56 describes `ObjectRef` alternatives in `anyOf`. For `get_serialized_fields`, use a path or structured target such as `{"target":{"path":"Assets/Card.prefab"},"component":"CanvasGroup","field":"m_Alpha"}`. Supply the component for component fields on a GameObject. For sub-assets, use `guid` with `fileId` and send large IDs as decimal strings to avoid rounding. A bare integer selects a loaded instance. Only use null or an empty handle where the command permits omission.
+
+On Pipeline `0.6.0-2022.57` or later, read a GameObject’s own name with `get_serialized_fields` using `field="m_Name"` and no component. To discover saved Prefab children, read `m_Children` on the root Transform, then `m_GameObject` on a child Transform handle. Use the returned GameObject handle to read its name.
+
+For a saved Prefab, `get_serialized_fields` can read the root using the asset path alone. When an edit is authorized, `set_prefab_serialized_field` requires a **string** target including the actual root name even for a root field (`Assets/Card.prefab:Card`). For a child, append its relative path (`Assets/Card.prefab:Card/Badge`). Verify the hierarchy first. After saving, read the field back from the asset. If the write outcome is unknown, check persisted state before considering another write.
+
 Pipeline 0.6.0-2022.46 describes typed enums in `x-unity-enum`. Prefer names or comma-separated Flags. Numeric command arguments use underlying values. For serialized fields, inspect `get_serialized_fields` descriptors first. Numbers select Unity indices unless `enum_mode=value` is explicit. Use the reported separators and convert decimal value strings to JSON integers without rounding.
 
 With CLI v0.6.2, check optional `error.guidance.category` and `action` after branching on the exit code. For `invalid_arguments`, inspect local usage or live `help <name> --inputs`. For `unavailable`, discover commands on the selected target or check package requirements. For `command_rejected`, inspect preconditions. For `command_failed`, inspect diagnostics and read back state. For `outcome_unknown` or `error.data.outcome == "unknown"`, never replay automatically. Check the existing job, build or target state first. A failure after input injection also requires readback. Hints are advisory and never authorize a retry.
+
+CLI v0.8.7 supports URP 14 visual regression on Unity 2022.3.23f1. Use the matching dedicated preview Player and freshly packed assets. Compare Base-only against a Base/Overlay stack, with the target on an Overlay-only layer. Check `preview.result.renderPipeline`, `missingScripts`, before/after colors, full frames and node baselines. Repeat an earlier clip time to detect state leaking between captures.
+
+CLI v0.8.6 supports `link-xml --project-path DIR --output NEW.xml` or `--check existing.xml` with Pipeline 0.6.0-2022.53+. Generate outside Assets and compare exact bytes. Mismatch returns 20 with both SHA256 values. A staged linker assembly set can differ from the live Editor view. This never installs a linker file or changes build settings.
+
+CLI v0.8.5 supports Pipeline 0.6.0-2022.52 `profiler_connect` with `confirm:true` and optional `player_id` from `profiler_targets` (omit for Editor). Stop recording before switching. Use `profiler_sample` with frame, thread, sample_index and one of file or session_id. Inspect selfMs, framePercent, direct children and parentPercent, paging with offset and limit.
+
+CLI v0.8.4 supports `catalog --project-path DIR [--include-player PLAYER_DIR] --json`. Check `editor.available` and `player.available` independently, inspect each full `catalog` for effects and arguments and `cli.commands` for local flags. Missing endpoints have an error and do not suppress the other results. Use `waitFor` for submitted IDs.
+
+CLI v0.8.3 supports `workflow run --config flow.json --output-dir NEW --confirm --project-path DIR` or `watch workflow` with the same flags. Example `{"version":1,"steps":[{"op":"compile"},{"op":"test","filter":"Smoke"},{"op":"preview","config":"live.json"},{"op":"build","config":"dev"},{"op":"player-run"},{"op":"sequence","file":"steps.json"}]}`. Paths relative to the manifest. Build uses `.upipe/builds.json`. Each Player step launches its own Windows IL2CPP development Player from the preceding build or explicit `playerExe`. Sequence requires runtime Pipeline enabled. Resume only the same single run with `--resume` and unchanged config. Never resubmit an unknown step. Check `failedStep`, per-step receipts/results and NUnit.
+
+CLI v0.8.2 supports `watch preview --project-path DIR --config live.json --output-dir NEW --confirm` on Windows with a live Editor. Use preview-batch JSON, replacing each `bundleDir` with `asset` (e.g. `Assets/Canvas.prefab`) and optionally `replacementKind` for sprite or material. Every saved change refreshes, packs into a new round and compares all resolutions using a dedicated compatible Player. Review `round-*/captures/report.json`.
+
+CLI v0.8.1 supports `watch test --assets` to include saved UI, scene and animation files. Choose `--filter NAME` or `--affected --from REV --to REV` (same P4 flags as `test` if applicable). The latter compares snapshots, so uncommitted saves only trigger a run. `--max-rounds N` stops after N rounds and returns the last outcome. Keep reports outside the project.
+
+CLI v0.8.0 supports resuming a saved successful `--json` receipt from `recompile`, `test` or `build` with `--no-wait`. Use `wait operation --from receipt.json` (stdin by default), `wait compile --run-id ID`, `wait test --run-id ID` or `wait build --build-id ID` on the same project. Compile IDs require Pipeline 0.6.0-2022.51+. Expired IDs fail. Cancellation ends observation only. Never repeat a submit on lost acknowledgement.
 
 CLI v0.7.2 supports a Prefab UI capture alongside the full frame. Use `preview --capture-node /Panel/Title` with a dedicated Player rebuilt with Pipeline 0.6.0-2022.50 or later. The path starts below the Prefab root. Inspect `nodeCapture.imagePath` and top-left pixel `nodeCapture.bounds`. For batch captures, use case fields `"captureNode":"/Panel/Title","resolutions":[{"width":640,"height":360},{"width":480,"height":800}]`. Put optional `baseline` and `nodeBaseline` inside each resolution. Inspect both comparisons in each `id-WIDTHxHEIGHT` row. Omit scene replacement flags for Prefab captures.
 
@@ -114,11 +136,20 @@ upipe test --mode editor --filter MyFixture.MyTest
 ```
 
 `upipe test` submits `run_tests --async_tests=true` and polls `test_status`.
-A filter matching zero tests is reported as `{"status":"completed","message":"filter matched no tests"}`, not a failure.
+For an acceptance run, add `--require-match --nunit <file> --json`. A filter
+matching no tests normally completes. With `--require-match` it exits 20 even
+if the XML says Passed with total=0. Check the exit code and summary.total.
+Use `--mode all` for EditMode then PlayMode under one run ID. After fixing a
+failure, use `test --rerun-failed --failed-run-id <id>` on the same project.
 
-> **Known caveat:** when any selected test *fails*, the server may surface an
-> opaque summary. Re-run a narrower `--filter`, or inspect the editor's Test
-> Runner / logs for per-test detail.
+For a Player preflight, use `upipe build --project-path <project> --dry-run --target StandaloneWindows64 --scene Assets/Example.unity --output-path Builds/Example.exe --json`.
+Supply a real scene. Inspect `data.valid`, `scenes`, `target`, and
+`validationErrors` (under `error.data` on validation failure, exit 20).
+An empty scene list can pass validation. Verify the intended scenes explicitly.
+A dry run never queues a build. For a completed build, check the CLI exit code.
+Even a Succeeded report fails if totalErrors is positive or errors is nonempty.
+For raw `exec build_status` or `exec recompile_status`, decode `data.result`
+once more if it is a JSON string. Match the submitted ID before using a report.
 
 ## 2.5 Batchmode, Player evidence, and offline review
 
@@ -172,7 +203,7 @@ Use exact unique targets. Query aliases bind only within the run. Interactions a
 
 With CLI v0.5.5 and Pipeline `0.6.0-2022.44`, add `--report-dir <new-directory>` to a sequence. Check for `console` and either Editor `capture_game_view` or Player `runtime_screenshot`. Allow time for per-step capture. Copy the entire output folder to review `index.html` offline or parse `report.json`. Treat screenshots, inputs and logs as sensitive.
 
-Branch on the original exit code. Inspect `data.report` or `error.data.report` for `status: partial` and warnings. Missing evidence never authorizes a retry. Player images with `source: rerender` reconstruct an empty buffer using one Built-in camera and temporary Overlay bindings. This can invoke rendering callbacks. Only `source: screen` records the displayed frame.
+Branch on the original exit code. Inspect `data.report` or `error.data.report` for `status: partial` and warnings. Missing evidence never authorizes a retry. Player images with `source: rerender` reconstruct an empty buffer using one full-screen Built-in camera or, from Pipeline `0.6.0-2022.54`, a single URP Base camera with its Overlay stack. Explicit `allow_rerender: true` permits temporary Canvas bindings and layer changes. The sequence report requests this fallback. Multiple active Base cameras or unowned Overlays are rejected. This can invoke rendering callbacks. Only `source: screen` records the displayed frame.
 
 ### Wait for a runtime condition
 
@@ -194,21 +225,45 @@ Require active Input System (new or Both) and an enabled device. For uGUI check 
 
 ## 3. Runtime hot reload
 
-Change gameplay code in a **running** game with no domain reload. The game
-must be live: enter Editor Play Mode (`upipe exec editor_play --set enable=true`)
-or run a dev Player. A `RuntimePipelineManager` in the scene auto-discovers
-tagged methods on `Awake` (no manual registration). Mono only — Editor Play
-Mode and Mono desktop dev builds, not IL2CPP.
+Check the target's `commands --full` first. In **Edit Mode**, read
+`exec get_runtime_pipeline_settings` and record `data.result.values`.
+On Unity 2022.3, Editor Play Mode needs `enableInBuilds=true` to register
+hot reload methods. With the default settings, compilation can succeed
+while the method still runs its old body (`No Methods Applied`).
+`autoStart` controls server startup. Editor hot reload also works with it off.
 
-### Prefer: in-place — `reload_file`
+This setting persists and affects later builds. Only change it in a project
+where the user permits that change. For an isolated Editor test starting
+with the runtime disabled, preview the change, apply it and read it back:
 
-1. Tag the method `[HotReload]` on the MonoBehaviour.
-2. Edit its body on disk.
-3. Apply (re-run to iterate): `upipe exec reload_file --set filename=Assets/Spinner.cs`
-   (add `--set pdb=true` for debuggable reloads with a source-mapped PDB).
+```powershell
+upipe --project-path $project --json exec set_runtime_pipeline_settings --params '{"settings":{"enableInBuilds":true,"autoStart":false},"dry_run":true}'
+upipe --project-path $project --json exec set_runtime_pipeline_settings --params '{"settings":{"enableInBuilds":true,"autoStart":false},"confirm":true}'
+upipe --project-path $project --json exec get_runtime_pipeline_settings
+```
 
-Constraints: `void` instance methods only; **public** members only; debugging
-requires `pdb=true` (the default emits no symbols).
+Start a fresh Play Mode session with `editor_play`. For a Development
+Player, keep the project's intended server startup and connection settings.
+After a temporary Editor test, even on failure, stop only a session you
+started (`editor_stop`), restore changed settings to their recorded values
+in Edit Mode and verify them. Leave existing user sessions running.
+
+### In-place reload of a tagged method
+
+1. Add `[HotReload]` to a public instance method returning void before building.
+2. With the compiled baseline running, edit the body only. Keep the signature
+   unchanged, including for a method in a second partial declaration.
+3. Choose the backend and send the file to the **Editor** with an explicit
+   `--project-path`. For Editor Mono use `exec reload_file --set filename=Assets/Spinner.cs`.
+   Use `reload_file_editor_interpreter` to check the interpreter subset in Play Mode.
+   For an IL2CPP Development Player use `exec reload_file_player_interpreter --set filename=Assets/Spinner.cs --set player=<connected-id>`.
+   Verify the Unity PlayerConnection ID for that Player first. Never omit it
+   or use -1 for a single target. A PID or Profiler target ID is not a substitute.
+4. Inspect `data.result.success` in addition to the exit code. Signature
+   rejection can return exit 0 and outer ok=true. Preserve the last working
+   body on failure. Restore the original source and reapply to roll back.
+   Check live behavior on the target after each change. A push alone does
+   not confirm execution. Unchanged methods can return an up-to-date result.
 
 ### Alternative: with helper — `reload_file_override`
 

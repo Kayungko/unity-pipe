@@ -1,0 +1,199 @@
+diff --git a/com.unity.pipeline/Runtime/Common/JsonSchemaGenerator.cs b/com.unity.pipeline/Runtime/Common/JsonSchemaGenerator.cs
+index 2f7d53d..5686191 100644
+--- a/com.unity.pipeline/Runtime/Common/JsonSchemaGenerator.cs
++++ b/com.unity.pipeline/Runtime/Common/JsonSchemaGenerator.cs
+@@ -4,6 +4,7 @@ using System.Linq;
+ using System.Reflection;
+ using Newtonsoft.Json;
+ using Newtonsoft.Json.Linq;
++using Unity.Pipeline.Models;
+
+ namespace Unity.Pipeline.Commands
+ {
+@@ -71,7 +72,7 @@ namespace Unity.Pipeline.Commands
+         /// </summary>
+         private static JObject GenerateParameterSchema(CommandParameterInfo parameter)
+         {
+-            var schema = GenerateTypeSchema(parameter.ParameterType, new HashSet<Type>());
++            var schema = GenerateTypeSchema(parameter.ParameterType, new HashSet<Type>(), parameter.Required);
+             schema["description"] = parameter.Description;
+             if (parameter.ParameterType == typeof(string) && parameter.Choices?.Length > 0)
+                 schema["enum"] = new JArray(parameter.Choices);
+@@ -98,8 +99,10 @@ namespace Unity.Pipeline.Commands
+         /// tracks structured types currently being expanded so self-referential graphs don't recurse
+         /// forever.
+         /// </summary>
+-        private static JObject GenerateTypeSchema(Type type, HashSet<Type> visited)
++        private static JObject GenerateTypeSchema(Type type, HashSet<Type> visited, bool required = true)
+         {
++            if (type == typeof(ObjectRef)) return GenerateObjectRefSchema(required);
++
+             // JSON tokens carry their own shape. A field setter can take a number,
+             // a string, a whole array or a structured value depending on its target.
+             if (type == typeof(JToken)) return new JObject();
+@@ -141,6 +144,65 @@ namespace Unity.Pipeline.Commands
+             return schema;
+         }
+
++        // ObjectRefConverter accepts a string handle, an instance ID or a structured
++        // reference. An echoed handle may contain several selectors and null fields.
++        private static JObject GenerateObjectRefSchema(bool required)
++        {
++            var handle = new JObject
++            {
++                ["type"] = "string",
++                ["description"] = "Asset or hierarchy path, GlobalObjectId, GUID, guid:<hex>:<fileId> or instanceId:<id>."
++            };
++            if (required)
++                handle["pattern"] = @"\S";
++
++            // Keep canonical names in one properties map. Case-only duplicates
++            // break clients whose JSON object keys are case-insensitive.
++            var properties = new JObject
++            {
++                ["globalId"] = new JObject { ["type"] = new JArray("string", "null") },
++                ["path"] = new JObject { ["type"] = new JArray("string", "null") },
++                ["guid"] = new JObject { ["type"] = new JArray("string", "null") },
++                ["fileId"] = NumericIdSchema(),
++                ["instanceId"] = NumericIdSchema(),
++                ["hierarchyPath"] = new JObject { ["type"] = new JArray("string", "null") }
++            };
++            // Disjoint schema branches can also describe common ID spellings.
++            // fileId selects a sub-asset with its GUID, never an asset by itself.
++            var selectors = new JArray();
++            foreach (var name in new[] { "globalId", "path", "guid", "instanceId", "hierarchyPath", "globalID", "GUID", "instanceID" })
++            {
++                var selector = name == "instanceId" || name == "instanceID"
++                    ? new JObject { ["type"] = new JArray("integer", "string"), ["pattern"] = @"^-?[0-9]+$" }
++                    : new JObject { ["type"] = "string", ["pattern"] = @"\S" };
++                selectors.Add(new JObject
++                {
++                    ["required"] = new JArray(name),
++                    ["properties"] = new JObject { [name] = selector }
++                });
++            }
++            var forms = new JArray(handle,
++                new JObject { ["type"] = "integer", ["description"] = "Loaded object instance ID." },
++                new JObject
++                {
++                    ["type"] = "object",
++                    ["description"] = "Supply globalId, path, guid with optional fileId, instanceId or hierarchyPath. Use decimal strings for IDs that would lose precision.",
++                    ["properties"] = properties,
++                    ["patternProperties"] = new JObject { ["^fileID$"] = NumericIdSchema() },
++                    ["anyOf"] = selectors
++                });
++            if (!required)
++                forms.Add(new JObject { ["type"] = "null" });
++
++            return new JObject { ["anyOf"] = forms };
++        }
++
++        private static JObject NumericIdSchema() => new JObject
++        {
++            ["type"] = new JArray("integer", "string", "null"),
++            ["pattern"] = @"^-?[0-9]+$"
++        };
++
+         internal static JObject DescribeEnum(Type type)
+         {
+             type = Nullable.GetUnderlyingType(type) ?? type;
+@@ -187,7 +249,7 @@ namespace Unity.Pipeline.Commands
+
+                 foreach (var member in GetSchemaMembers(type))
+                 {
+-                    var memberSchema = GenerateTypeSchema(member.Type, visited);
++                    var memberSchema = GenerateTypeSchema(member.Type, visited, member.Required);
+                     if (member.Type == typeof(string) && member.Choices?.Length > 0)
+                         memberSchema["enum"] = new JArray(member.Choices);
+                     if (!string.IsNullOrEmpty(member.Description))
+diff --git a/com.unity.pipeline/Runtime/Models/ObjectRefConverter.cs b/com.unity.pipeline/Runtime/Models/ObjectRefConverter.cs
+index 2147b31..3880b79 100644
+--- a/com.unity.pipeline/Runtime/Models/ObjectRefConverter.cs
++++ b/com.unity.pipeline/Runtime/Models/ObjectRefConverter.cs
+@@ -7,11 +7,11 @@ using Newtonsoft.Json.Linq;
+ namespace Unity.Pipeline.Models
+ {
+     /// <summary>
+-    /// JSON converter for <see cref="ObjectRef"/> that accepts BOTH a structured object
+-    /// (all six fields via their JSON property names) AND a single canonical string handle.
++    /// JSON converter for <see cref="ObjectRef"/> accepting a structured object,
++    /// a string handle or a bare integer instance ID.
+     ///
+-    /// The MCP tool schemas intentionally expose object-reference parameters as plain strings, so an
+-    /// agent typically passes e.g. <c>"target": "/Player"</c> or <c>"target": "GlobalObjectId_V1-..."</c>.
++    /// A string handle is a supported alternative to a structured reference or bare instance ID.
++    /// An agent may pass e.g. <c>"target": "/Player"</c> or <c>"target": "GlobalObjectId_V1-..."</c>.
+     /// Without this converter, Newtonsoft's <c>ToObject&lt;ObjectRef&gt;()</c> (used by
+     /// <c>BasePipelineServer.ExtractCommandParameters</c>) gets a JValue(string), returns null, and the
+     /// command fails Required-parameter validation. This converter coerces the string into the matching
+diff --git a/com.unity.pipeline/Tests/Editor/Models/ObjectRefConverterTests.cs b/com.unity.pipeline/Tests/Editor/Models/ObjectRefConverterTests.cs
+index b9135ff..fc2bbc2 100644
+--- a/com.unity.pipeline/Tests/Editor/Models/ObjectRefConverterTests.cs
++++ b/com.unity.pipeline/Tests/Editor/Models/ObjectRefConverterTests.cs
+@@ -1,3 +1,6 @@
++#if UNITY_EDITOR
++using System.Linq;
++using Unity.Pipeline.Commands;
+ using NUnit.Framework;
+ using Newtonsoft.Json;
+ using Newtonsoft.Json.Linq;
+@@ -46,6 +49,54 @@ namespace Unity.Pipeline.Tests.Editor.Models
+             Assert.AreEqual(ObjectId.FromRaw(48184), r.InstanceId);
+         }
+
++        class ReferenceList : IStructuredCommandInput
++        {
++            [JsonProperty("targets")]
++            public ObjectRef[] Targets { get; set; }
++        }
++
++        static JObject ParameterSchema(System.Type type, bool required = true)
++        {
++            var method = typeof(ObjectRefConverterTests).GetMethod(nameof(BareInteger_IsInstanceId));
++            var parameter = new CommandParameterInfo("target", "Test handle", required, type);
++            var command = new CommandInfo("test_ref", "Test", true, method, new[] { parameter });
++            var schema = JObject.Parse(JsonSchemaGenerator.GenerateCommandSchema(command));
++            return (JObject)schema["properties"]["target"];
++        }
++
++        [Test]
++        public void ReferenceSchema_DescribesConverterFormsAndOptionalNull()
++        {
++            var target = ParameterSchema(typeof(ObjectRef));
++            Assert.AreEqual("Test handle", (string)target["description"]);
++            var forms = (JArray)target["anyOf"];
++            Assert.IsNotNull(forms);
++            CollectionAssert.AreEquivalent(new[] { "string", "integer", "object" },
++                forms.Select(form => (string)form["type"]));
++            var structured = forms.Single(form => (string)form["type"] == "object");
++            foreach (var name in new[] { "globalId", "path", "guid", "fileId", "instanceId", "hierarchyPath" })
++                Assert.IsNotNull(structured["properties"][name], name);
++
++            foreach (var obj in target.DescendantsAndSelf().OfType<JObject>())
++            {
++                var keys = obj.Properties().Select(property => property.Name).ToArray();
++                Assert.AreEqual(keys.Length, keys.Distinct(System.StringComparer.OrdinalIgnoreCase).Count(),
++                    "Case-only duplicates cannot be parsed by PowerShell ConvertFrom-Json");
++            }
++
++            var optional = ParameterSchema(typeof(ObjectRef), false);
++            Assert.IsTrue(optional["anyOf"].Any(form => (string)form["type"] == "null"));
++        }
++
++        [Test]
++        public void ReferenceSchema_IsAlsoUsedForNestedArrayItems()
++        {
++            var payload = ParameterSchema(typeof(ReferenceList));
++            var items = payload["properties"]["targets"]["items"];
++            Assert.IsNotNull(items["anyOf"]);
++            Assert.AreEqual("string", (string)ParameterSchema(typeof(string))["type"]);
++        }
++
+         [Test]
+         public void StringHandles_Path_And_Hierarchy()
+         {
+@@ -54,3 +105,4 @@ namespace Unity.Pipeline.Tests.Editor.Models
+         }
+     }
+ }
++#endif

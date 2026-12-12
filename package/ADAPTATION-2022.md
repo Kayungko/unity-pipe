@@ -2,7 +2,7 @@
 
 上游基线：`com.unity.pipeline` **0.6.0-exp.1**（Unity Registry tgz，upstream revision `27af91a943315a5702ac7679241399b649d6a20d`），官方要求 Unity 6.0+。扫描证据：`.tmpfiles/upstream-0.6-scan/`（registry `dist-tags.latest` = 0.6.0-exp.1，2026-09-02）。
 
-本仓库 vendored 版本为 **0.6.0-2022.50**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
+本仓库 vendored 版本为 **0.6.0-2022.57**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
 
 版本命名依据：SemVer 比较预发布版本时，纯数字标识符的优先级低于非数字标识符。`2022.2` 低于 `exp.1`。适配包通过 `pkg-install` 写入工程的 `Packages/com.unity.pipeline/`，UPM 使用这个 embedded 包。
 
@@ -62,6 +62,13 @@
 | 连续预览 | `patches/0053-preview-session.patch` | 专用 Player 声明 previewSession 能力，逐项加载、卸载并原子写入结果 | 核对同 PID 的 A→B→A、失败恢复、超时与退出回收 |
 | 动画采样 | `patches/0054-animation-sampling.patch` | 专用 Player 声明 animationSampling，按片段名和秒数采样 Prefab 临时副本 | 核对重复采样、同名歧义、越界、失败恢复和静态入口 |
 | UI 节点截图 | `patches/0055-ui-resolutions.patch` | 专用 Player 声明 prefabNodeCapture，用同一纹理回读输出全图和节点图 | 核对多分辨率布局、遮罩、节点坐标和基线差异 |
+| 编译回执 | `patches/0056-operation-waits.patch` | 普通编译返回 Run ID，允许重载后接续 | 过期 ID 拒绝，不重新提交 |
+| CPU 样本 | `patches/0057-profiler-sample.patch` | 按样本读取直接子调用与占比，独立切换目标 | 对照帧内路径和开发 Player |
+| Method Reload 保留清单 | `patches/0058-method-reload-link-xml.patch` | 在 Editor 生成并通过 CLI 对比 link.xml | 对照 IL2CPP 开发包构建时的原始文件 |
+| GameObject 名称读取 | `patches/0062-gameobject-name-read.patch` | 仅在读取 GameObject 自身的 `m_Name` 时允许省略组件 | 验证根节点、嵌套节点及描述和值两种返回形式，缺组件整读和写入仍拒绝 |
+| ObjectRef 参数发现 | `patches/0061-object-ref-schema.patch` | Schema 描述字符串句柄、实例 ID 和结构化引用，可选参数允许空值 | 验证嵌套引用、子资产长 ID、非法输入和 PowerShell 解析 |
+| 构建类型警告 | `patches/0060-development-build-report.patch` | Unity 2022 优先使用本次构建的 Development 选项判断是否提示发布风险 | 面板与构建参数相反时分别验证警告，专用预览 Player 保持禁用运行时服务 |
+| 隐藏 Player 的 URP 截图 | `patches/0059-runtime-urp-capture.patch` | 显式启用空屏重渲染时支持全屏 Base 与堆栈，临时绑定 Overlay UI | 核对层遮罩和 Canvas 恢复、重复截图及多 Base 拒绝 |
 
 守门：根级 `patches_sync_test.go` 断言「upstream+patches 与 vendored 树的实际差异文件集合」完全登记在 patch 链中——改了 vendored 而不重新生成快照会 fail build（对齐 `recipes_sync_test.go` 的治理模式）。
 
