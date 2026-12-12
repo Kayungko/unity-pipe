@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Kayungko/unity-pipe/internal/options"
 	"github.com/Kayungko/unity-pipe/internal/protocol"
@@ -112,9 +113,37 @@ func TestPkgInstall_WritesAndRegistersProject(t *testing.T) {
 	if m["written"].(int) != 2 {
 		t.Errorf("summary should report 2 written files, got %v", m["written"])
 	}
-	// Files actually on disk.
-	if _, err := os.Stat(filepath.Join(project, "Packages", "com.unity.pipeline", "Runtime", "x.cs")); err != nil {
-		t.Error("installed file missing on disk")
+	// Pin the timestamp so even a fast rewrite of identical bytes is observable.
+	script := filepath.Join(project, "Packages", "com.unity.pipeline", "Runtime", "x.cs")
+	stamp := time.Unix(1700000000, 0)
+	if err := os.Chtimes(script, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	upgrade := buildTgz(t, map[string]string{
+		"package/package.json": `{"version":"10.0.0"}`,
+		"package/Runtime/x.cs": "content",
+		"package/Runtime/y.cs": "new",
+	})
+	for _, tc := range []struct {
+		source                    string
+		added, updated, unchanged int
+	}{
+		{tgz, 0, 0, 2},
+		{upgrade, 1, 1, 1},
+		{upgrade, 0, 0, 3},
+	} {
+		result, err := runPkgInstall(t, project, "--source", tc.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := result.(map[string]any)
+		if got["written"] != tc.added+tc.updated || got["added"] != tc.added ||
+			got["updated"] != tc.updated || got["unchanged"] != tc.unchanged {
+			t.Errorf("unexpected install counts for %+v: %v", tc, got)
+		}
+		if info, err := os.Stat(script); err != nil || !info.ModTime().Equal(stamp) {
+			t.Fatalf("unchanged script touched: %v (%v)", info, err)
+		}
 	}
 	// Project registered for `upipe instances`.
 	reg, rerr := os.ReadFile(registry)

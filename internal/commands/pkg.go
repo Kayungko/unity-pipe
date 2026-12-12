@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -298,12 +299,13 @@ func applyPlan(plan *pkgPlan) (int, error) {
 		return 0, err
 	}
 	written := 0
-	for name, data := range plan.entries {
+	// Keep identical scripts and metadata untouched across package upgrades.
+	for _, name := range slices.Concat(plan.Added, plan.Updated) {
 		dst := filepath.Join(plan.Target, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return written, err
 		}
-		if err := os.WriteFile(dst, data, 0o644); err != nil {
+		if err := os.WriteFile(dst, plan.entries[name], 0o644); err != nil {
 			return written, fmt.Errorf("write %s: %w", name, err)
 		}
 		written++
