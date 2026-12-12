@@ -107,14 +107,23 @@ CLI v0.2.5 and later can install this skill before Unity is running. Use
 copy shipped with the current CLI. `upipe plugin show --skill unity-pipeline --json`
 returns its text, CLI version, and SHA256.
 
+With CLI v0.9.2+, check `upipe schema doctor --json` before use. Run
+`upipe doctor --project-path DIR --target-dir SKILLS --source PACKAGE.tgz --json`
+offline. SKILLS is the parent of the installed `unity-pipeline` directory.
+Inspect `data.checks` on success and `error.data.checks` on exit 20. Match by
+`component`. Compare the CLI and archive digests with trusted release hashes.
+Without `--source`, the UPM check covers only the embedded package manifest.
+The Skill check includes its references. Review changes before reinstalling.
+Identical skills retain their files and create no backup.
+
 ```powershell
-upipe pkg-install --source <com.unity.pipeline-<version>-2022.1.tgz> --dry-run   # from go run ./package/build; review, then drop --dry-run
+upipe pkg-install --project-path $project --source $archive --dry-run   # review, then drop --dry-run
 upipe status                # port file + server health + editor_status (auto-detects project from cwd)
 upipe commands              # dynamic command surface of the connected instance
 ```
 
-`upipe pkg-install` refuses read-only (P4-managed) targets — run p4
-edit/reconcile first; upipe never runs p4 itself.
+`upipe pkg-install` refuses read-only targets. Follow the project's checkout
+procedure before changing managed files. upipe never runs p4 itself.
 
 ## 2. Autonomous edit loop (Editor)
 

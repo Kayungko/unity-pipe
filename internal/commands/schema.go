@@ -166,6 +166,10 @@ func requiresLiveUnity(sc SubCommand) bool {
 
 func requiredCLIFlag(command, flag string) bool {
 	switch command {
+	case "doctor":
+		return flag == "project-path" || flag == "target-dir"
+	case "pkg-install":
+		return flag == "source"
 	case "wait runtime":
 		return flag == "condition"
 	case "wait operation":
