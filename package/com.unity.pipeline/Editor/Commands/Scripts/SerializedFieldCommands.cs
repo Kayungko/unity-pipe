@@ -39,7 +39,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
             [CliArg("field", "SerializedProperty path, e.g. 'speed', 'settings.speed', or 'waypoints.Array.data[0]'.", Required = true)] string field,
             [CliArg("value", "JSON value to assign. For object references pass an ObjectRef object (or null to clear). For enums pass the value name.", Required = true, ArbitraryKeys = true)] JToken value,
             [CliArg("component", "Component type name on the target GameObject (e.g. 'Rigidbody'). Use when 'target' is a GameObject; omit when 'target' is already a component handle.")] string component = null,
-            [CliArg("enum_mode", "Numeric enum interpretation: index (default) or underlying value. Applies to nested fields.")] string enumMode = "index")
+            [CliArg("enum_mode", "Numeric enum interpretation: index (default) or underlying value. Applies to nested fields.", Choices = new[] { "index", "value" })] string enumMode = "index")
         {
             if (target == null || target.IsEmpty)
                 throw new ArgumentException("set_serialized_field 'target' is required.");
@@ -78,7 +78,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
             [CliArg("component", "Component type on the Prefab object.", Required = true)] string component,
             [CliArg("field", "Unity SerializedProperty path.", Required = true)] string field,
             [CliArg("value", "JSON value to write.", Required = true, ArbitraryKeys = true)] JToken value,
-            [CliArg("enum_mode", "Numeric enum interpretation: index (default) or underlying value. Applies to nested fields.")] string enumMode = "index")
+            [CliArg("enum_mode", "Numeric enum interpretation: index (default) or underlying value. Applies to nested fields.", Choices = new[] { "index", "value" })] string enumMode = "index")
         {
             var useEnumValue = ParseEnumMode(enumMode);
             if (!ObjectResolver.TrySplitPrefabPath(target, out var path, out var childPath))
@@ -281,6 +281,19 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
 
         private static object DescribeProperty(SerializedProperty prop)
         {
+            if (prop.propertyType == SerializedPropertyType.Enum)
+            {
+                return new
+                {
+                    name = prop.name,
+                    path = prop.propertyPath,
+                    propertyType = prop.propertyType.ToString(),
+                    isArray = false,
+                    arrayLength = (int?)null,
+                    value = SerializedPropertyConverter.GetValue(prop),
+                    enumInfo = SerializedPropertyConverter.DescribeEnum(prop)
+                };
+            }
             return new
             {
                 name = prop.name,

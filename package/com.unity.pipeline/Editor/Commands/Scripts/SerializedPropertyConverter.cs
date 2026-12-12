@@ -271,6 +271,35 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
             prop.longValue = mask;
         }
 
+        internal static object DescribeEnum(SerializedProperty prop)
+        {
+            var type = FindManagedEnum(prop);
+            var flags = type?.IsDefined(typeof(FlagsAttribute), false);
+            var names = prop.enumNames;
+            var labels = prop.enumDisplayNames;
+            var members = new List<object>(names.Length);
+            for (var i = 0; i < names.Length; i++)
+            {
+                // SerializedProperty controls index order and can hide obsolete
+                // members. Never substitute the ordinal from Enum.GetValues.
+                var name = names[i];
+                string number = null;
+                if (type != null && Enum.IsDefined(type, name))
+                    number = Enum.Format(type, Enum.Parse(type, name), "D");
+                members.Add(new { index = i, name, displayName = i < labels.Length ? labels[i] : name, value = number });
+            }
+            return new
+            {
+                type = type?.Name,
+                underlyingType = type == null ? null : Enum.GetUnderlyingType(type).Name,
+                numericMode = "index",
+                flags,
+                separators = flags == true ? new[] { ",", "|" } : Array.Empty<string>(),
+                currentValue = prop.longValue.ToString(CultureInfo.InvariantCulture),
+                members
+            };
+        }
+
         private static Type FindManagedEnum(SerializedProperty prop)
         {
             var type = prop.serializedObject.targetObject.GetType();

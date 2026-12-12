@@ -181,6 +181,22 @@ Windows Runner 可使用 [GitHub Actions 模板](examples/ci/unity-windows.yml) 
 
 `upipe schema --json` 可在没有 Editor 时读取本地命令的调用形式、参数类型、默认值和实例要求。例如 `upipe schema watch test --json`。连接 Editor 或开发 Player 后，用 `upipe commands --full --json` 读取实例公布的命令。
 
+### 查看命令输入
+
+从 CLI v0.6.1 起，`upipe help <命令名> --inputs --json` 直接返回 `data.inputSchema` 对象。原有 `help` 和 `commands --full` 继续返回 `schema` 字符串。先读 `data.parameters` 的 `required`、`defaultValue`，再查 `inputSchema.properties` 下的嵌套字段和数组元素。
+
+```powershell
+upipe help runtime_interact --inputs --player-path $playerDir --json
+upipe help set_serialized_field --inputs --project-path $project --json
+```
+
+Pipeline `0.6.0-2022.46` 为声明了选项的字符串提供 `choices`，为枚举提供 `enumInfo` 和对应的 schema 扩展 `x-unity-enum`。成员值用十进制字符串保留精度。旧包缺少的提示不会由 CLI 推测。缺少或无法解析输入 schema 时，`--inputs` 返回退出码 30。
+
+| 输入位置 | 名称和组合 | JSON 整数 |
+| --- | --- | --- |
+| C# 枚举参数 | 成员名，Flags 可用逗号组合 | 枚举底层值 |
+| 序列化字段 | 先用 `get_serialized_fields` 读取 `enumInfo.members`，Flags 可用逗号或竖线组合 | 默认是 Unity 索引，指定 `enum_mode=value` 后是底层值或位掩码 |
+
 ### 按命令效果发现能力
 
 从 CLI v0.6.0 和 Pipeline `0.6.0-2022.45` 起，可在目标实例上按 `--effect` 筛选。先按标签浏览，再读具体参数。Editor 和 Player 各自返回当前可见的目录，命令能否运行还取决于模式、依赖与参数。

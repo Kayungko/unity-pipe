@@ -33,6 +33,8 @@ namespace Unity.Pipeline.Commands
         /// </summary>
         public object DefaultValue { get; }
 
+        internal string[] Choices { get; set; }
+
         /// <summary>
         /// Whether dict-shaped values of this parameter carry user-defined keys (e.g.
         /// serialized field names), exempting them from the pipeline seam's legacy

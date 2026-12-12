@@ -1070,6 +1070,16 @@ namespace Unity.Pipeline
                     defaultValue = p.DefaultValue
                 }).ToList()
             });
+            var parameters = (JArray)entry["parameters"];
+            for (var i = 0; i < command.Parameters.Count; i++)
+            {
+                var parameter = command.Parameters[i];
+                var info = JsonSchemaGenerator.DescribeEnum(parameter.ParameterType);
+                if (info != null)
+                    parameters[i]["enumInfo"] = info;
+                if (parameter.ParameterType == typeof(string) && parameter.Choices?.Length > 0)
+                    parameters[i]["choices"] = new JArray(parameter.Choices);
+            }
             if (AcceptsBinaryStdin(command))
                 entry["acceptsBinaryStdin"] = true;
             return entry;

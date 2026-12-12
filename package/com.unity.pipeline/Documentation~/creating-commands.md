@@ -94,6 +94,10 @@ Tag each parameter with `[CliArg]`:
 
 `[CliArg]` is optional metadata. A parameter without it still works: its name defaults to the C# parameter name and `Required` defaults to "does this parameter lack a C# default value?".
 
+Use `upipe help <command> --inputs --json` to inspect `parameters` and the decoded `inputSchema`. For a string with fixed options, use `[CliArg("mode", "Operation", Choices = new[] { "read", "write" })]`. This advertises choices. The handler remains responsible for validating the input.
+
+Typed enum parameters include `enumInfo`. Schema properties and array items expose the same details under `x-unity-enum`, including in structured inputs. The canonical `enum` names remain available. Member values are decimal strings for lossless transport. For invocation use names, a comma-separated combination for Flags, or a JSON integer representing the underlying value. Serialized fields use a separate numeric convention described in [Script commands](commands/scripts.md).
+
 #### Declaration order and `Required` are wire API
 
 Clients may send an unparsed command line (`argv`/`commandLine` on `/api/exec`), and the server

@@ -41,7 +41,7 @@ namespace Unity.Pipeline.Runtime.Commands
         [CliCommand("runtime_interact", "Interact with exactly one live uGUI control and verify its result.",
             MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "runtime/input" })]
         public static Task<PipelineCommandResult> Interact(
-            [CliArg("action", "click (Button), toggle (Toggle), slide (Slider) or type (InputField).", Required = true)] string action,
+            [CliArg("action", "click (Button), toggle (Toggle), slide (Slider) or type (InputField).", Required = true, Choices = new[] { "click", "toggle", "slide", "type" })] string action,
             [CliArg("instanceId", "GameObject ID from runtime_query in this session.")] int instanceId = 0,
             [CliArg("path", "Exact, unique GameObject hierarchy path.")] string path = null,
             [CliArg("normalizedValue", "Slider position in [0,1], before whole-number rounding.")] float normalizedValue = -1,

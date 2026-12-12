@@ -78,16 +78,17 @@ func CommandsCommand() SubCommand {
 func CommandHelp() SubCommand {
 	return SubCommand{
 		Name:     "help",
-		Synopsis: "show command parameters or browse a tag subtree: upipe help <name> [--group <tag>]",
+		Synopsis: "show command parameters or browse a tag subtree: upipe help <name> [--group <tag>] [--inputs]",
 		Run: func(rt *Runtime, args []string) (any, error) {
 			fs := newFlagSet("upipe help")
 			group := fs.String("group", "", "scope lookup or browse to a tag subtree")
+			inputs := fs.Bool("inputs", false, "decode a named command's schema into inputSchema, alongside parameters and defaults")
 			attachShared(fs, rt.Opts)
 			rest, err := parseArgs(fs, args)
 			if err != nil {
 				return nil, usageErr("help: " + err.Error())
 			}
-			if len(rest) == 0 && *group != "" {
+			if len(rest) == 0 && *group != "" && !*inputs {
 				return rt.Client.CommandCatalog("tag", *group, "", false)
 			}
 			if len(rest) != 1 {
@@ -109,12 +110,42 @@ func CommandHelp() SubCommand {
 			for _, entry := range body.Commands {
 				var command protocol.CommandSpec
 				if err := json.Unmarshal(entry, &command); err == nil && command.Name == rest[0] {
+					if *inputs {
+						return commandInputs(entry)
+					}
 					return entry, nil
 				}
 			}
 			return nil, usageErr("help: unknown command " + rest[0])
 		},
 	}
+}
+
+// Decode only the schema wrapper. RawMessage preserves integer defaults, unknown
+// package extensions and the distinction between an omitted and a null default.
+func commandInputs(entry json.RawMessage) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(entry, &fields); err != nil {
+		return nil, protocol.ErrProtocol("help: malformed command entry")
+	}
+	raw := fields["schema"]
+	if len(raw) > 0 && raw[0] == '"' {
+		var schema string
+		if err := json.Unmarshal(raw, &schema); err != nil {
+			return nil, protocol.ErrProtocol("help: malformed schema string")
+		}
+		raw = json.RawMessage(schema)
+	}
+	var shape struct {
+		Type       string                     `json:"type"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &shape); err != nil || shape.Type != "object" || shape.Properties == nil {
+		return nil, protocol.ErrProtocol("help: missing or invalid command input schema")
+	}
+	delete(fields, "schema")
+	fields["inputSchema"] = raw
+	return json.Marshal(fields)
 }
 
 // filterCommandSpecs drops entries not matching q (case-insensitive substring

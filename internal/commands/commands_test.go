@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
@@ -40,6 +41,50 @@ func commandsBody() []byte {
 		{"name":"editor_status","description":"editor state","tags":["core"],"package":"Unity.Pipeline"},
 		{"name":"run_tests","description":"run PREFactors","tags":["test"],"package":"Unity.Pipeline"}
 	],"total":3,"count":3}`)
+}
+
+func TestHelpInputs(t *testing.T) {
+	const schema = `{"type":"object","properties":{"mask":{"x-unity-enum":{"flags":true}}},"required":["mask"]}`
+	quoted, _ := json.Marshal(schema)
+	for _, tc := range []struct {
+		args []string
+		raw  string
+		code int
+	}{
+		{[]string{"probe"}, string(quoted), 0},
+		{[]string{"probe", "--inputs"}, string(quoted), 0},
+		{[]string{"--inputs", "probe", "--group", "qa"}, schema, 0},
+		{[]string{"--inputs", "--group", "qa"}, schema, protocol.ExitUsage},
+		{[]string{"probe", "--inputs"}, `"broken"`, protocol.ExitProtocol},
+		{[]string{"probe", "--inputs"}, `{"type":"object","properties":null}`, protocol.ExitProtocol},
+		{[]string{"probe", "--inputs"}, "", protocol.ExitProtocol},
+	} {
+		entry := `{"name":"probe","parameters":[{"name":"mask","defaultValue":9223372036854775809}]}`
+		if tc.raw != "" {
+			entry = entry[:len(entry)-1] + `,"schema":` + tc.raw + `}`
+		}
+		body := []byte(`{"commands":[` + entry + `],"count":1,"total":1}`)
+		tr := &scriptedTransport{steps: []protocol.Response{{StatusCode: 200, Body: body}}}
+		got, err := CommandHelp().Run(newJobRuntime(tr, 0), tc.args)
+		if tc.code != 0 {
+			if err == nil || protocol.AsUpipeError(err).Code != tc.code {
+				t.Fatalf("%v %q: %v", tc.args, tc.raw, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := string(got.(json.RawMessage))
+		if len(tc.args) == 1 {
+			if result != entry {
+				t.Fatal("default help changed", result)
+			}
+		} else if !strings.Contains(result, `"inputSchema":`+schema) || strings.Contains(result, `"schema":`) ||
+			!strings.Contains(result, "9223372036854775809") {
+			t.Fatal("lost input metadata", result)
+		}
+	}
 }
 
 // --query must filter the compact index client-side: case-insensitive

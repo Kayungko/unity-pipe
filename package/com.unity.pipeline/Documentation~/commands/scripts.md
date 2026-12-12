@@ -2,6 +2,10 @@
 
 Commands for creating C# script files, attaching MonoBehaviours to GameObjects, reading/writing serialized fields, and running compiled project entry points in memory. Writing a `.cs` file does not make its type available — Unity must import and compile it (a domain reload) first. The flow is: `create_script` → `recompile` → poll `recompile_status` (until completed/up_to_date) → `attach_script`. For bulk construction that does **not** need a new persistent project type, skip the recompile entirely: [`run_script`](#run_script) compiles a file in memory and runs it with no asset import and no domain reload.
 
+### Serialized enum inputs
+
+Read `get_serialized_fields` in its default format. An enum descriptor adds `enumInfo` with the current underlying value and members in Unity index order. Use the member name, or combine Flags names with a comma or pipe. In both serialized field setters, a JSON integer selects the **index** by default. Set `enum_mode` to `value` for an underlying integer or bitmask. For nested fields the same mode applies. If the managed enum type cannot be resolved, rely on Unity's member names and indices. The compact value format is unchanged.
+
 ### `create_script`
 Create a new C# script (default base class MonoBehaviour) from a template under the authoring root. NOTE: the type does not exist until a recompile completes — to attach it, call recompile, poll recompile_status, then attach_script.
 

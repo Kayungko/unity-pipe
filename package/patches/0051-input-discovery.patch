@@ -1,0 +1,345 @@
+diff --git a/com.unity.pipeline/Documentation~/commands/scripts.md b/com.unity.pipeline/Documentation~/commands/scripts.md
+index 8f3af47..94f589e 100644
+--- a/com.unity.pipeline/Documentation~/commands/scripts.md
++++ b/com.unity.pipeline/Documentation~/commands/scripts.md
+@@ -2,6 +2,10 @@
+
+ Commands for creating C# script files, attaching MonoBehaviours to GameObjects, reading/writing serialized fields, and running compiled project entry points in memory. Writing a `.cs` file does not make its type available — Unity must import and compile it (a domain reload) first. The flow is: `create_script` → `recompile` → poll `recompile_status` (until completed/up_to_date) → `attach_script`. For bulk construction that does **not** need a new persistent project type, skip the recompile entirely: [`run_script`](#run_script) compiles a file in memory and runs it with no asset import and no domain reload.
+
++### Serialized enum inputs
++
++Read `get_serialized_fields` in its default format. An enum descriptor adds `enumInfo` with the current underlying value and members in Unity index order. Use the member name, or combine Flags names with a comma or pipe. In both serialized field setters, a JSON integer selects the **index** by default. Set `enum_mode` to `value` for an underlying integer or bitmask. For nested fields the same mode applies. If the managed enum type cannot be resolved, rely on Unity's member names and indices. The compact value format is unchanged.
++
+ ### `create_script`
+ Create a new C# script (default base class MonoBehaviour) from a template under the authoring root. NOTE: the type does not exist until a recompile completes — to attach it, call recompile, poll recompile_status, then attach_script.
+
+diff --git a/com.unity.pipeline/Documentation~/creating-commands.md b/com.unity.pipeline/Documentation~/creating-commands.md
+index 420a0dd..a4932af 100644
+--- a/com.unity.pipeline/Documentation~/creating-commands.md
++++ b/com.unity.pipeline/Documentation~/creating-commands.md
+@@ -94,6 +94,10 @@ Tag each parameter with `[CliArg]`:
+
+ `[CliArg]` is optional metadata. A parameter without it still works: its name defaults to the C# parameter name and `Required` defaults to "does this parameter lack a C# default value?".
+
++Use `upipe help <command> --inputs --json` to inspect `parameters` and the decoded `inputSchema`. For a string with fixed options, use `[CliArg("mode", "Operation", Choices = new[] { "read", "write" })]`. This advertises choices. The handler remains responsible for validating the input.
++
++Typed enum parameters include `enumInfo`. Schema properties and array items expose the same details under `x-unity-enum`, including in structured inputs. The canonical `enum` names remain available. Member values are decimal strings for lossless transport. For invocation use names, a comma-separated combination for Flags, or a JSON integer representing the underlying value. Serialized fields use a separate numeric convention described in [Script commands](commands/scripts.md).
++
+ #### Declaration order and `Required` are wire API
+
+ Clients may send an unparsed command line (`argv`/`commandLine` on `/api/exec`), and the server
+diff --git a/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs b/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
+index f09cc5e..ebde579 100644
+--- a/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
+@@ -39,7 +39,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+             [CliArg("field", "SerializedProperty path, e.g. 'speed', 'settings.speed', or 'waypoints.Array.data[0]'.", Required = true)] string field,
+             [CliArg("value", "JSON value to assign. For object references pass an ObjectRef object (or null to clear). For enums pass the value name.", Required = true, ArbitraryKeys = true)] JToken value,
+             [CliArg("component", "Component type name on the target GameObject (e.g. 'Rigidbody'). Use when 'target' is a GameObject; omit when 'target' is already a component handle.")] string component = null,
+-            [CliArg("enum_mode", "Numeric enum interpretation: index (default) or underlying value. Applies to nested fields.")] string enumMode = "index")
++            [CliArg("enum_mode", "Numeric enum interpretation: index (default) or underlying value. Applies to nested fields.", Choices = new[] { "index", "value" })] string enumMode = "index")
+         {
+             if (target == null || target.IsEmpty)
+                 throw new ArgumentException("set_serialized_field 'target' is required.");
+@@ -78,7 +78,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+             [CliArg("component", "Component type on the Prefab object.", Required = true)] string component,
+             [CliArg("field", "Unity SerializedProperty path.", Required = true)] string field,
+             [CliArg("value", "JSON value to write.", Required = true, ArbitraryKeys = true)] JToken value,
+-            [CliArg("enum_mode", "Numeric enum interpretation: index (default) or underlying value. Applies to nested fields.")] string enumMode = "index")
++            [CliArg("enum_mode", "Numeric enum interpretation: index (default) or underlying value. Applies to nested fields.", Choices = new[] { "index", "value" })] string enumMode = "index")
+         {
+             var useEnumValue = ParseEnumMode(enumMode);
+             if (!ObjectResolver.TrySplitPrefabPath(target, out var path, out var childPath))
+@@ -281,6 +281,19 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+
+         private static object DescribeProperty(SerializedProperty prop)
+         {
++            if (prop.propertyType == SerializedPropertyType.Enum)
++            {
++                return new
++                {
++                    name = prop.name,
++                    path = prop.propertyPath,
++                    propertyType = prop.propertyType.ToString(),
++                    isArray = false,
++                    arrayLength = (int?)null,
++                    value = SerializedPropertyConverter.GetValue(prop),
++                    enumInfo = SerializedPropertyConverter.DescribeEnum(prop)
++                };
++            }
+             return new
+             {
+                 name = prop.name,
+diff --git a/com.unity.pipeline/Editor/Commands/Scripts/SerializedPropertyConverter.cs b/com.unity.pipeline/Editor/Commands/Scripts/SerializedPropertyConverter.cs
+index ecc0b5c..bb132ff 100644
+--- a/com.unity.pipeline/Editor/Commands/Scripts/SerializedPropertyConverter.cs
++++ b/com.unity.pipeline/Editor/Commands/Scripts/SerializedPropertyConverter.cs
+@@ -271,6 +271,35 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+             prop.longValue = mask;
+         }
+
++        internal static object DescribeEnum(SerializedProperty prop)
++        {
++            var type = FindManagedEnum(prop);
++            var flags = type?.IsDefined(typeof(FlagsAttribute), false);
++            var names = prop.enumNames;
++            var labels = prop.enumDisplayNames;
++            var members = new List<object>(names.Length);
++            for (var i = 0; i < names.Length; i++)
++            {
++                // SerializedProperty controls index order and can hide obsolete
++                // members. Never substitute the ordinal from Enum.GetValues.
++                var name = names[i];
++                string number = null;
++                if (type != null && Enum.IsDefined(type, name))
++                    number = Enum.Format(type, Enum.Parse(type, name), "D");
++                members.Add(new { index = i, name, displayName = i < labels.Length ? labels[i] : name, value = number });
++            }
++            return new
++            {
++                type = type?.Name,
++                underlyingType = type == null ? null : Enum.GetUnderlyingType(type).Name,
++                numericMode = "index",
++                flags,
++                separators = flags == true ? new[] { ",", "|" } : Array.Empty<string>(),
++                currentValue = prop.longValue.ToString(CultureInfo.InvariantCulture),
++                members
++            };
++        }
++
+         private static Type FindManagedEnum(SerializedProperty prop)
+         {
+             var type = prop.serializedObject.targetObject.GetType();
+diff --git a/com.unity.pipeline/Runtime/Commands/RuntimeInteractCommand.cs b/com.unity.pipeline/Runtime/Commands/RuntimeInteractCommand.cs
+index 8ecf910..10916b8 100644
+--- a/com.unity.pipeline/Runtime/Commands/RuntimeInteractCommand.cs
++++ b/com.unity.pipeline/Runtime/Commands/RuntimeInteractCommand.cs
+@@ -41,7 +41,7 @@ namespace Unity.Pipeline.Runtime.Commands
+         [CliCommand("runtime_interact", "Interact with exactly one live uGUI control and verify its result.",
+             MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "runtime/input" })]
+         public static Task<PipelineCommandResult> Interact(
+-            [CliArg("action", "click (Button), toggle (Toggle), slide (Slider) or type (InputField).", Required = true)] string action,
++            [CliArg("action", "click (Button), toggle (Toggle), slide (Slider) or type (InputField).", Required = true, Choices = new[] { "click", "toggle", "slide", "type" })] string action,
+             [CliArg("instanceId", "GameObject ID from runtime_query in this session.")] int instanceId = 0,
+             [CliArg("path", "Exact, unique GameObject hierarchy path.")] string path = null,
+             [CliArg("normalizedValue", "Slider position in [0,1], before whole-number rounding.")] float normalizedValue = -1,
+diff --git a/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs b/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
+index 82ac34e..1462d98 100644
+--- a/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
++++ b/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
+@@ -1070,6 +1070,16 @@ namespace Unity.Pipeline
+                     defaultValue = p.DefaultValue
+                 }).ToList()
+             });
++            var parameters = (JArray)entry["parameters"];
++            for (var i = 0; i < command.Parameters.Count; i++)
++            {
++                var parameter = command.Parameters[i];
++                var info = JsonSchemaGenerator.DescribeEnum(parameter.ParameterType);
++                if (info != null)
++                    parameters[i]["enumInfo"] = info;
++                if (parameter.ParameterType == typeof(string) && parameter.Choices?.Length > 0)
++                    parameters[i]["choices"] = new JArray(parameter.Choices);
++            }
+             if (AcceptsBinaryStdin(command))
+                 entry["acceptsBinaryStdin"] = true;
+             return entry;
+diff --git a/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs b/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs
+index 693549e..c0f32bb 100644
+--- a/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs
++++ b/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs
+@@ -37,6 +37,9 @@ namespace Unity.Pipeline.Commands
+         /// </summary>
+         public object DefaultValue { get; set; }
+
++        /// <summary>Exact string choices advertised for discovery. Binding is unchanged.</summary>
++        public string[] Choices { get; set; }
++
+         /// <summary>
+         /// Whether this dict-shaped parameter carries keys from a USER-DEFINED namespace
+         /// (e.g. serialized field names of arbitrary components), where a "token" key can
+@@ -57,4 +60,4 @@ namespace Unity.Pipeline.Commands
+             Description = description ?? throw new ArgumentNullException(nameof(description));
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/com.unity.pipeline/Runtime/Common/CommandRegistry.cs b/com.unity.pipeline/Runtime/Common/CommandRegistry.cs
+index e70d199..87b4c17 100644
+--- a/com.unity.pipeline/Runtime/Common/CommandRegistry.cs
++++ b/com.unity.pipeline/Runtime/Common/CommandRegistry.cs
+@@ -328,7 +328,10 @@ namespace Unity.Pipeline.Commands
+                 var defaultValue = param.HasDefaultValue ? param.DefaultValue : argAttr?.DefaultValue;
+                 var arbitraryKeys = argAttr?.ArbitraryKeys ?? false;
+
+-                yield return new CommandParameterInfo(name, description, required, param.ParameterType, defaultValue, arbitraryKeys);
++                yield return new CommandParameterInfo(name, description, required, param.ParameterType, defaultValue, arbitraryKeys)
++                {
++                    Choices = argAttr?.Choices
++                };
+             }
+         }
+
+diff --git a/com.unity.pipeline/Runtime/Common/JsonSchemaGenerator.cs b/com.unity.pipeline/Runtime/Common/JsonSchemaGenerator.cs
+index 75a5f74..2f7d53d 100644
+--- a/com.unity.pipeline/Runtime/Common/JsonSchemaGenerator.cs
++++ b/com.unity.pipeline/Runtime/Common/JsonSchemaGenerator.cs
+@@ -73,6 +73,8 @@ namespace Unity.Pipeline.Commands
+         {
+             var schema = GenerateTypeSchema(parameter.ParameterType, new HashSet<Type>());
+             schema["description"] = parameter.Description;
++            if (parameter.ParameterType == typeof(string) && parameter.Choices?.Length > 0)
++                schema["enum"] = new JArray(parameter.Choices);
+
+             // Add default value if present (skip for objects/arrays whose default is typically null)
+             if (parameter.DefaultValue != null)
+@@ -98,6 +100,12 @@ namespace Unity.Pipeline.Commands
+         /// </summary>
+         private static JObject GenerateTypeSchema(Type type, HashSet<Type> visited)
+         {
++            // JSON tokens carry their own shape. A field setter can take a number,
++            // a string, a whole array or a structured value depending on its target.
++            if (type == typeof(JToken)) return new JObject();
++            if (type == typeof(JObject)) return new JObject { ["type"] = "object" };
++            if (type == typeof(JArray)) return new JObject { ["type"] = "array", ["items"] = new JObject() };
++
+             // Unwrap Nullable<T> so e.g. int? schemas as "integer".
+             var underlying = Nullable.GetUnderlyingType(type);
+             if (underlying != null)
+@@ -123,11 +131,39 @@ namespace Unity.Pipeline.Commands
+                 schema["format"] = format;
+
+             if (type.IsEnum)
++            {
++                // Keep the existing canonical names for consumers of the draft-07
++                // schema. Describe additional binder forms in a vendor extension.
+                 schema["enum"] = new JArray(Enum.GetNames(type));
++                schema["x-unity-enum"] = DescribeEnum(type);
++            }
+
+             return schema;
+         }
+
++        internal static JObject DescribeEnum(Type type)
++        {
++            type = Nullable.GetUnderlyingType(type) ?? type;
++            if (!type.IsEnum) return null;
++            var flags = type.IsDefined(typeof(FlagsAttribute), false);
++            var members = new JArray();
++            foreach (var name in Enum.GetNames(type))
++            {
++                // Decimal strings preserve aliases and UInt64 values in JS clients.
++                var value = Enum.Format(type, Enum.Parse(type, name), "D");
++                members.Add(new JObject { ["name"] = name, ["value"] = value });
++            }
++            return new JObject
++            {
++                ["type"] = type.Name,
++                ["underlyingType"] = Enum.GetUnderlyingType(type).Name,
++                ["numericMode"] = "value",
++                ["flags"] = flags,
++                ["separators"] = flags ? new JArray(",") : new JArray(),
++                ["members"] = members
++            };
++        }
++
+         /// <summary>
+         /// Emit a nested object schema for an <see cref="IStructuredCommandInput"/> type by reflecting
+         /// its public, writable fields and properties.
+@@ -152,6 +188,8 @@ namespace Unity.Pipeline.Commands
+                 foreach (var member in GetSchemaMembers(type))
+                 {
+                     var memberSchema = GenerateTypeSchema(member.Type, visited);
++                    if (member.Type == typeof(string) && member.Choices?.Length > 0)
++                        memberSchema["enum"] = new JArray(member.Choices);
+                     if (!string.IsNullOrEmpty(member.Description))
+                         memberSchema["description"] = member.Description;
+
+@@ -215,6 +253,7 @@ namespace Unity.Pipeline.Commands
+                 Name = cliArg?.Name ?? jsonProperty?.PropertyName ?? member.Name,
+                 Type = memberType,
+                 Description = cliArg?.Description,
++                Choices = cliArg?.Choices,
+                 Required = cliArg?.Required ?? false
+             };
+         }
+@@ -321,6 +360,7 @@ namespace Unity.Pipeline.Commands
+             public Type Type;
+             public string Description;
+             public bool Required;
++            public string[] Choices;
+         }
+     }
+ }
+diff --git a/com.unity.pipeline/Runtime/Common/ParameterInfo.cs b/com.unity.pipeline/Runtime/Common/ParameterInfo.cs
+index f956aa2..eb0209a 100644
+--- a/com.unity.pipeline/Runtime/Common/ParameterInfo.cs
++++ b/com.unity.pipeline/Runtime/Common/ParameterInfo.cs
+@@ -33,6 +33,8 @@ namespace Unity.Pipeline.Commands
+         /// </summary>
+         public object DefaultValue { get; }
+
++        internal string[] Choices { get; set; }
++
+         /// <summary>
+         /// Whether dict-shaped values of this parameter carry user-defined keys (e.g.
+         /// serialized field names), exempting them from the pipeline seam's legacy
+@@ -68,4 +70,4 @@ namespace Unity.Pipeline.Commands
+         }
+
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
+index c4c0d90..b7b87c6 100644
+--- a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
++++ b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
+@@ -7,6 +7,33 @@ using UnityEngine;
+
+ namespace Unity.Pipeline.Tests.Runtime
+ {
++    public class InputDiscoveryTests
++    {
++        enum Stage { Idle = 0, Running = 10 }
++        [System.Flags] enum Access : ulong { Read = 1, Write = 4, High = 1UL << 63 }
++
++        static int Read([CliArg("stage", "Stage", Required = true)] Stage stage,
++            Access access = Access.Read) => (int)stage;
++
++        [Test]
++        public void EnumSchemaPreservesNamesAndUnderlyingValues()
++        {
++            using (CommandRegistry.RegisterCommand("qa_schema", "Schema", (System.Func<Stage, Access, int>)Read))
++            {
++                var command = CommandRegistry.DiscoverCommands().Single(c => c.Name == "qa_schema");
++                var schema = JObject.Parse(JsonSchemaGenerator.GenerateCommandSchema(command));
++                CollectionAssert.AreEqual(new[] { "stage" }, schema["required"].Values<string>());
++                var stage = schema["properties"]["stage"];
++                Assert.AreEqual("Running", (string)stage["enum"][1]);
++                Assert.AreEqual("10", (string)stage["x-unity-enum"]["members"][1]["value"]);
++                var access = schema["properties"]["access"]["x-unity-enum"];
++                Assert.IsTrue((bool)access["flags"]);
++                Assert.AreEqual("value", (string)access["numericMode"]);
++                Assert.AreEqual("9223372036854775808", (string)access["members"][2]["value"]);
++            }
++        }
++    }
++
+     public class CommandEffectTests
+     {
+         [Test]
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 6987c04..928bfcb 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.45",
++  "version": "0.6.0-2022.46",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

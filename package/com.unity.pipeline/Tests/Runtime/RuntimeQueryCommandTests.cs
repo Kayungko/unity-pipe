@@ -7,6 +7,33 @@ using UnityEngine;
 
 namespace Unity.Pipeline.Tests.Runtime
 {
+    public class InputDiscoveryTests
+    {
+        enum Stage { Idle = 0, Running = 10 }
+        [System.Flags] enum Access : ulong { Read = 1, Write = 4, High = 1UL << 63 }
+
+        static int Read([CliArg("stage", "Stage", Required = true)] Stage stage,
+            Access access = Access.Read) => (int)stage;
+
+        [Test]
+        public void EnumSchemaPreservesNamesAndUnderlyingValues()
+        {
+            using (CommandRegistry.RegisterCommand("qa_schema", "Schema", (System.Func<Stage, Access, int>)Read))
+            {
+                var command = CommandRegistry.DiscoverCommands().Single(c => c.Name == "qa_schema");
+                var schema = JObject.Parse(JsonSchemaGenerator.GenerateCommandSchema(command));
+                CollectionAssert.AreEqual(new[] { "stage" }, schema["required"].Values<string>());
+                var stage = schema["properties"]["stage"];
+                Assert.AreEqual("Running", (string)stage["enum"][1]);
+                Assert.AreEqual("10", (string)stage["x-unity-enum"]["members"][1]["value"]);
+                var access = schema["properties"]["access"]["x-unity-enum"];
+                Assert.IsTrue((bool)access["flags"]);
+                Assert.AreEqual("value", (string)access["numericMode"]);
+                Assert.AreEqual("9223372036854775808", (string)access["members"][2]["value"]);
+            }
+        }
+    }
+
     public class CommandEffectTests
     {
         [Test]

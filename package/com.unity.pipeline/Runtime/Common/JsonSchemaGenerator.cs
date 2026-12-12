@@ -73,6 +73,8 @@ namespace Unity.Pipeline.Commands
         {
             var schema = GenerateTypeSchema(parameter.ParameterType, new HashSet<Type>());
             schema["description"] = parameter.Description;
+            if (parameter.ParameterType == typeof(string) && parameter.Choices?.Length > 0)
+                schema["enum"] = new JArray(parameter.Choices);
 
             // Add default value if present (skip for objects/arrays whose default is typically null)
             if (parameter.DefaultValue != null)
@@ -98,6 +100,12 @@ namespace Unity.Pipeline.Commands
         /// </summary>
         private static JObject GenerateTypeSchema(Type type, HashSet<Type> visited)
         {
+            // JSON tokens carry their own shape. A field setter can take a number,
+            // a string, a whole array or a structured value depending on its target.
+            if (type == typeof(JToken)) return new JObject();
+            if (type == typeof(JObject)) return new JObject { ["type"] = "object" };
+            if (type == typeof(JArray)) return new JObject { ["type"] = "array", ["items"] = new JObject() };
+
             // Unwrap Nullable<T> so e.g. int? schemas as "integer".
             var underlying = Nullable.GetUnderlyingType(type);
             if (underlying != null)
@@ -123,9 +131,37 @@ namespace Unity.Pipeline.Commands
                 schema["format"] = format;
 
             if (type.IsEnum)
+            {
+                // Keep the existing canonical names for consumers of the draft-07
+                // schema. Describe additional binder forms in a vendor extension.
                 schema["enum"] = new JArray(Enum.GetNames(type));
+                schema["x-unity-enum"] = DescribeEnum(type);
+            }
 
             return schema;
+        }
+
+        internal static JObject DescribeEnum(Type type)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            if (!type.IsEnum) return null;
+            var flags = type.IsDefined(typeof(FlagsAttribute), false);
+            var members = new JArray();
+            foreach (var name in Enum.GetNames(type))
+            {
+                // Decimal strings preserve aliases and UInt64 values in JS clients.
+                var value = Enum.Format(type, Enum.Parse(type, name), "D");
+                members.Add(new JObject { ["name"] = name, ["value"] = value });
+            }
+            return new JObject
+            {
+                ["type"] = type.Name,
+                ["underlyingType"] = Enum.GetUnderlyingType(type).Name,
+                ["numericMode"] = "value",
+                ["flags"] = flags,
+                ["separators"] = flags ? new JArray(",") : new JArray(),
+                ["members"] = members
+            };
         }
 
         /// <summary>
@@ -152,6 +188,8 @@ namespace Unity.Pipeline.Commands
                 foreach (var member in GetSchemaMembers(type))
                 {
                     var memberSchema = GenerateTypeSchema(member.Type, visited);
+                    if (member.Type == typeof(string) && member.Choices?.Length > 0)
+                        memberSchema["enum"] = new JArray(member.Choices);
                     if (!string.IsNullOrEmpty(member.Description))
                         memberSchema["description"] = member.Description;
 
@@ -215,6 +253,7 @@ namespace Unity.Pipeline.Commands
                 Name = cliArg?.Name ?? jsonProperty?.PropertyName ?? member.Name,
                 Type = memberType,
                 Description = cliArg?.Description,
+                Choices = cliArg?.Choices,
                 Required = cliArg?.Required ?? false
             };
         }
@@ -321,6 +360,7 @@ namespace Unity.Pipeline.Commands
             public Type Type;
             public string Description;
             public bool Required;
+            public string[] Choices;
         }
     }
 }

@@ -8,6 +8,11 @@
 
 - **文档维护迭代（过时引用与漏登记项清理，无代码改动）**：README「文档」区与目录树补录 `docs/RECIPES.md` / `docs/BACKLOG.md`（两者实际存在但从未登记），升级示例版本跟进 v0.1.12；ARCHITECTURE.md 残留的 0.5 时代"5 处改动 × 9 文件"适配规模描述更正为双层补丁体系（与 package/ADAPTATION-2022.md 对齐）；LICENSE-NOTES.md 的包来源基线同步至 0.6.0-exp.1（rev `27af91a9`）并注明兼容层 + 演进层两类修改；CLAUDE.md 规则模板及技能/规则/迁移文档中 6 处 `§13` 引用统一为 `6.4`——全局 CLAUDE.md 已重构为与 AGENTS.md 1:1 镜像的章节结构，两侧模板编号至此对齐（行为面影响：`--apply-rules` / `--upgrade-rules` 渲染的规则块标题由 `## 13.` 变为 `### 6.4`，与 AGENTS.md 侧一致）；BACKLOG 勾销两项实际已完成条目（README 0.5 残留、CHANGELOG compare 链接）。
 
+## [0.6.1] - 本地候选
+
+- `help <命令名> --inputs` 返回结构化输入 schema，保留参数默认值及必填标记。普通帮助输出保持原格式。
+- Pipeline `0.6.0-2022.46` 补充枚举、Flags、嵌套参数和显式字符串选项提示。序列化字段描述新增 Unity 索引与枚举底层值对照，写入规则不变。
+
 ## [0.6.0] - 本地候选
 
 - CLI 新增 `commands --effect`，可结合标签、搜索、分组及完整参数浏览 Editor 或开发 Player 的实时目录。旧包未确认筛选时返回协议错误 30。

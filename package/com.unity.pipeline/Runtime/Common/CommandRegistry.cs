@@ -328,7 +328,10 @@ namespace Unity.Pipeline.Commands
                 var defaultValue = param.HasDefaultValue ? param.DefaultValue : argAttr?.DefaultValue;
                 var arbitraryKeys = argAttr?.ArbitraryKeys ?? false;
 
-                yield return new CommandParameterInfo(name, description, required, param.ParameterType, defaultValue, arbitraryKeys);
+                yield return new CommandParameterInfo(name, description, required, param.ParameterType, defaultValue, arbitraryKeys)
+                {
+                    Choices = argAttr?.Choices
+                };
             }
         }
 

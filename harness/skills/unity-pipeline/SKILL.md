@@ -14,6 +14,10 @@ For CLI v0.6.0 and Pipeline `0.6.0-2022.45`, use `upipe schema commands --json` 
 
 The strongest supported effect is declared per command. `read_only` inspects state. `stateful` can change the session, interact, edit or create output. `destructive` can overwrite, discard, delete or execute arbitrary actions. Treat `unknown` and absent declarations as unclassified. Never infer permission or retry safety from these labels. Exit 30 on an unsupported effect filter means the requested subset was not verified. Discover without the filter and inspect individual declarations.
 
+With CLI v0.6.1 use `upipe help <name> --inputs --json` on the selected target. Inspect `data.parameters` for required flags, defaults, choices and enumInfo. Read `data.inputSchema.properties` for nested fields and array items. Without `--inputs`, schema remains a string. Older packages can omit hints. Never invent missing choices.
+
+Pipeline 0.6.0-2022.46 describes typed enums in `x-unity-enum`. Prefer names or comma-separated Flags. Numeric command arguments use underlying values. For serialized fields, inspect `get_serialized_fields` descriptors first. Numbers select Unity indices unless `enum_mode=value` is explicit. Use the reported separators and convert decimal value strings to JSON integers without rounding.
+
 ## 0. Exit codes (branch on these, never parse stderr)
 
 | code | meaning |
