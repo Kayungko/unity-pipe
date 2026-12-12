@@ -9,6 +9,11 @@ import (
 	"syscall"
 )
 
+// IL2CPP Player launch is Windows-only.
+func reservePlayerDirectory(string) (func(), error) {
+	return nil, errors.New("Player launch requires Windows x64")
+}
+
 func startScopedEditor(cmd *exec.Cmd) (editorScope, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {

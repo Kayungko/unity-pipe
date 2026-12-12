@@ -25,6 +25,11 @@ func runPlayerSequence(parent context.Context, rt *Runtime, dir, exe string, pla
 	if err := validatePlayerOutput(dir, filepath.Dir(path)); err != nil {
 		return nil, err
 	}
+	release, err := reservePlayerDirectory(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	archive, err := newSequenceArchive(filepath.Join(dir, "report"), true)
 	if err != nil {
 		return nil, err

@@ -198,6 +198,11 @@ func runBuiltPlayer(ctx context.Context, rt *Runtime, unity string, build namedB
 }
 
 func captureBuiltPlayer(parent context.Context, result *buildRunResult, budget time.Duration) error {
+	release, err := reservePlayerDirectory(filepath.Dir(result.PlayerPath))
+	if err != nil {
+		return err
+	}
+	defer release()
 	log, err := reserveLog(result.OutputDir, filepath.Join(result.OutputDir, "player.log"))
 	if err != nil {
 		return batchErr("PlayerLogFailed", err.Error())
