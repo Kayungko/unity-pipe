@@ -38,6 +38,17 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.8.7 | URP 14 视觉回归 | 单相机、堆栈、UGUI 全图与节点、动画和重复采样。 |
 | v0.9 | 统一候选联测 | 按下方八组清单分列通过、失败和待验收范围，保留候选哈希及证据。 |
 
+### v0.9 · Prefab 节点名称发现（2026-12-12）
+
+本地候选为 Windows CLI `v0.9.0-dev.10`（`3fec07b`）和 UPM `0.6.0-2022.57`。修正仅涉及 Editor 命令与随包 Skill。远端 CI 结果仍属于下方的 `6ebf4ed`。
+
+- **复现**　隔离会话用 dev.9 / .56 的实时命令发现嵌套 Image 和 Sprite。按 19 位 fileID 的十进制字符串读回 Sprite 名称，无效 ID 返回 20，随后读取成功。直接请求 GameObject 自身的 `m_Name` 却要求提供组件。执行方用 Pipeline 只读核对 Prefab 文本后，按实际节点路径写入一次，alpha 从 0.375 改为 0.71875，双模式各通过 1 项。
+- **修正**　只在明确读取 `m_Name` 且未指定组件时允许直接读取 GameObject。新装 Skill 说明如何从 Transform 的 `m_Children` 找到子节点，再用 `m_GameObject` 读取名称。复测直接读到根和子节点名称，按完整路径读取同一 Sprite，无需解析 Prefab 文本。
+- **验证**　Unity 2022.3.23f1 旧包两项专项测试中 1 项失败，新包 2 项通过。dev.10 的本轮隔离工程 EditMode 与 PlayMode 合计 4/4。整对象读取、其他字段、错误组件和直接写入名称均返回 20，测试前后 Prefab 哈希相同。188 份 Schema 均通过 Draft 7 校验，只有 `get_serialized_fields` 命令描述变化。复装 514 个文件未变，Go 全量测试、vet 和两份 Skill 校验通过。
+- **独立性边界**　普通独立会话仍收到历史信息。临时只读会话通过无历史自检，基于 Skill 摘录和本次命令回执分步给出参数，执行方逐项核对后运行。完整自主盲测仍待验证。开发 Player 未在 dev.10 重建。
+
+证据目录 `20261212-231949-upipe-isolated-proof` 保存 `acceptance.json`、原始命令回执、NUnit、候选包和哈希。工程已回收，Hub、Editor 历史、upipe 登记、测试进程和专属监听无残留。当前账户无权查询 Hyper-V，PATH 中未发现 Windows Sandbox 或 p4d。干净 Windows、独立 P4、异机离线报告和真实 Unity Runner 仍需相应环境。最终提交需单独跑三平台 CI 和回装验收。
+
 ### v0.9 · 开发分支 CI 和独立 AI 复测（2026-12-12）
 
 [草稿 PR #22](https://github.com/Kayungko/unity-pipe/pull/22) 的 `6ebf4ed` 已通过 [Windows、Ubuntu 和 macOS 原生 CI](https://github.com/Kayungko/unity-pipe/actions/runs/48988796506)。这三项执行 Go 格式、构建、vet 与测试。Unity 部分在本机 Windows x64 隔离工程中使用 2022.3.23f1 验收。以下两版 CLI 共用 UPM `0.6.0-2022.56`。
