@@ -120,7 +120,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
     /// </summary>
     static class PerformanceCommands
     {
-        [CliCommand("get_performance_stats", "Read render, memory, and frame-timing stats (structured, read-only).", Tags = new[] { "observability/performance" })]
+        [CliCommand("get_performance_stats", "Read render, memory, and frame-timing stats (structured, read-only).", Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/performance" })]
         public static PerformanceStats GetPerformanceStats()
         {
             return new PerformanceStats
@@ -297,7 +297,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
                 EnsureResident(GetSession(sessionId), confirm);
         }
 
-        [CliCommand("profiler_targets", "List local Editor and discovered Unity Profiler targets.", Tags = new[] { "observability/profiling" })]
+        [CliCommand("profiler_targets", "List local Editor and discovered Unity Profiler targets.", Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/profiling" })]
         public static object Targets()
         {
             var current = ProfilerDriver.connectedProfiler;
@@ -311,7 +311,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
             };
         }
 
-        [CliCommand("profiler_record", "Record Editor or selected development Player frames to a local .data file. Poll profiler_record_status.", Tags = new[] { "observability/profiling" })]
+        [CliCommand("profiler_record", "Record Editor or selected development Player frames to a local .data file. Poll profiler_record_status.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
         public static object Record(
             [CliArg("file", "File name ending in .data under Library/Pipeline/Profiles.", Required = true)] string file,
             [CliArg("frames", "Number of frames to record, 3 through 200.")] int frames = 30,
@@ -373,7 +373,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
             }
         }
 
-        [CliCommand("profiler_record_status", "Read the current recording status or completed .data path.", MainThreadRequired = false, Tags = new[] { "observability/profiling" })]
+        [CliCommand("profiler_record_status", "Read the current recording status or completed .data path.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/profiling" })]
         public static object RecordStatus() => System.Threading.Volatile.Read(ref s_RecordResult);
 
         [CliCommand("profiler_record_stop", "Stop an active Pipeline recording and save the frames captured so far.", Effect = CommandEffect.Stateful, Tags = new[] { "observability/profiling" })]
@@ -393,7 +393,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
             return SaveRecording(recording);
         }
 
-        [CliCommand("profiler_cancel", "Cancel a Pipeline recording and restore the previous Profiler settings.", Tags = new[] { "observability/profiling" })]
+        [CliCommand("profiler_cancel", "Cancel a Pipeline recording and restore the previous Profiler settings.", Effect = CommandEffect.Stateful, Tags = new[] { "observability/profiling" })]
         public static object CancelRecord()
         {
             if (s_Recording != null)
@@ -499,7 +499,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
             ProfilerDriver.enabled = recording.WasEnabled;
         }
 
-        [CliCommand("profiler_analyze", "Read frame timings, GC allocation and marker hot spots from a saved .data capture.", Tags = new[] { "observability/profiling" })]
+        [CliCommand("profiler_analyze", "Read frame timings, GC allocation and marker hot spots from a saved .data capture.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
         public static object Analyze(
             [CliArg("file", "Saved .data file under Library/Pipeline/Profiles.", Required = true)] string file,
             [CliArg("first_frame", "Optional first frame index.")] int? firstFrame = null,
@@ -1413,7 +1413,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
             public double SelfMs;
         }
 
-        [CliCommand("memory_snapshot", "Take a .snap memory snapshot of the Editor process. Poll memory_snapshot_status.", Tags = new[] { "observability/profiling" })]
+        [CliCommand("memory_snapshot", "Take a .snap memory snapshot of the Editor process. Poll memory_snapshot_status.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
         public static object Snapshot(
             [CliArg("file", "File name ending in .snap under Library/Pipeline/Profiles.", Required = true)] string file)
         {
@@ -1444,7 +1444,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
             return s_SnapshotResult;
         }
 
-        [CliCommand("memory_snapshot_status", "Read memory snapshot progress or its completed path.", MainThreadRequired = false, Tags = new[] { "observability/profiling" })]
+        [CliCommand("memory_snapshot_status", "Read memory snapshot progress or its completed path.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/profiling" })]
         public static object SnapshotStatus() => System.Threading.Volatile.Read(ref s_SnapshotResult);
 
         static void RequireIdle()

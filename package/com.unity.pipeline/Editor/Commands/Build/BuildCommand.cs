@@ -274,7 +274,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
             "Status of the current/most recent build: idle | queued | building | completed | interrupted, with the full " +
             "BuildReport (files, packedAssets, buildSteps, errors, warnings) once completed. Retained until the next build.",
             MainThreadRequired = false,
-            Tags = new[] { "build" })]
+            Effect = CommandEffect.ReadOnly, Tags = new[] { "build" })]
         public static string BuildStatus()
         {
             string text;

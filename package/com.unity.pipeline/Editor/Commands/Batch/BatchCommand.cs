@@ -177,7 +177,7 @@ namespace Unity.Pipeline.Editor.Commands.Batch
             "eval, eval_file, run_script, menu, open_scene/create_scene, async commands (run_tests/list_tests), " +
             "runtime-only commands, and nested batch.",
             MainThreadRequired = true,
-            Tags = new[] { "batch" })]
+            Effect = CommandEffect.Destructive, Tags = new[] { "batch" })]
         public static BatchResult Batch(
             [CliArg("operations", "Ordered operations to run; each is { id?, command, params }. Max 200.", Required = true)] List<BatchOperationInput> operations = null,
             [CliArg("transactional", "Group all ops into one Undo step and revert every applied op if any op fails. Default true. Forced false when on_error=continue. Rejects commands whose mutations Undo cannot revert (asset/file/settings writes).")] bool transactional = true,

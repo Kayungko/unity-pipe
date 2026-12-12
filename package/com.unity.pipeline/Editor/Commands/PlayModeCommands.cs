@@ -28,7 +28,7 @@ namespace Unity.Pipeline.Editor.Commands
                 EditorApplication.update += MaintainBackground;
         }
 
-        [CliCommand("editor_play", "Enter Unity Editor play mode", Tags = new[] { "editor/playmode" })]
+        [CliCommand("editor_play", "Enter Unity Editor play mode", Effect = CommandEffect.Stateful, Tags = new[] { "editor/playmode" })]
         public static string EnterPlayMode(
             [CliArg("run_in_background", "Keep the game running while the Editor is unfocused for this Play Mode session.", DefaultValue = true)] bool runInBackground = true)
         {
@@ -86,7 +86,7 @@ namespace Unity.Pipeline.Editor.Commands
             SessionState.EraseBool(OriginalBackground);
         }
 
-        [CliCommand("editor_stop", "Exit Unity Editor play mode", Tags = new[] { "editor/playmode" })]
+        [CliCommand("editor_stop", "Exit Unity Editor play mode", Effect = CommandEffect.Destructive, Tags = new[] { "editor/playmode" })]
         public static string ExitPlayMode()
         {
             if (!EditorApplication.isPlaying)
@@ -99,7 +99,7 @@ namespace Unity.Pipeline.Editor.Commands
             return "Exited play mode";
         }
 
-        [CliCommand("editor_pause", "Toggle pause state of Unity Editor play mode", Tags = new[] { "editor/playmode" })]
+        [CliCommand("editor_pause", "Toggle pause state of Unity Editor play mode", Effect = CommandEffect.Stateful, Tags = new[] { "editor/playmode" })]
         public static string PausePlayMode()
         {
             if (!EditorApplication.isPlaying)

@@ -219,7 +219,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
                 width, height, savePath, includeInlineImage, maxResolution);
         }
 
-        [CliCommand("capture_editor_window", "Capture the pixels of an open Editor window by type or title.", Tags = new[] { "capture" })]
+        [CliCommand("capture_editor_window", "Capture the pixels of an open Editor window by type or title.", Effect = CommandEffect.Destructive, Tags = new[] { "capture" })]
         public static CaptureResult CaptureEditorWindow(
             [CliArg("window", "An open Editor window title or type.", Required = true)] string window,
             [CliArg("save_path", "Optional project-relative PNG path.")] string savePath = null,
@@ -232,7 +232,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
             return CaptureWindow(target, windows, $"window:{target.titleContent.text}", savePath, includeInlineImage, maxResolution);
         }
 
-        [CliCommand("capture_editor_element", "Crop a visible UI Toolkit element from an open Editor window.", Tags = new[] { "capture", "ui" })]
+        [CliCommand("capture_editor_element", "Crop a visible UI Toolkit element from an open Editor window.", Effect = CommandEffect.Destructive, Tags = new[] { "capture", "ui" })]
         public static CaptureResult CaptureEditorElement(
             [CliArg("window", "An open Editor window title or type.", Required = true)] string window,
             [CliArg("selector", "A UI Toolkit #name or .class selector.", Required = true)] string selector,
@@ -300,7 +300,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
             }
         }
 
-        [CliCommand("capture_asset_preview", "Capture an imported texture or Unity-generated asset thumbnail to PNG.", Tags = new[] { "capture", "assets" })]
+        [CliCommand("capture_asset_preview", "Capture an imported texture or Unity-generated asset thumbnail to PNG.", Effect = CommandEffect.Destructive, Tags = new[] { "capture", "assets" })]
         public static async Task<CaptureResult> CaptureAssetPreview(
             [CliArg("asset", "Asset reference by path, global ID or GUID.", Required = true)] ObjectRef asset,
             [CliArg("save_path", "Optional project-relative PNG path.")] string savePath = null,

@@ -206,11 +206,20 @@ func (c *PipelineClient) ListCommandsFull() (json.RawMessage, error) {
 
 // CommandCatalog returns the server's grouped or tag-filtered command index.
 func (c *PipelineClient) CommandCatalog(groupBy, tag, query string, full bool) (json.RawMessage, error) {
+	return c.CommandCatalogByEffect(groupBy, tag, query, full, "")
+}
+
+// CommandCatalogByEffect requires positive acknowledgment of an effect filter.
+// Legacy servers silently ignore unknown query parameters.
+func (c *PipelineClient) CommandCatalogByEffect(groupBy, tag, query string, full bool, effect string) (json.RawMessage, error) {
 	detail := "compact"
 	if full {
 		detail = "full"
 	}
 	args := url.Values{"detail": {detail}, "group_by": {groupBy}}
+	if effect != "" {
+		args.Set("effect", effect)
+	}
 	if tag != "" {
 		args.Set("tag", tag)
 	}
@@ -224,12 +233,39 @@ func (c *PipelineClient) CommandCatalog(groupBy, tag, query string, full bool) (
 	var body struct {
 		Commands []json.RawMessage `json:"commands"`
 		Groups   []json.RawMessage `json:"groups"`
+		Effect   string            `json:"effect"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil || (groupBy == "flat" && body.Commands == nil) ||
 		(groupBy != "flat" && body.Groups == nil) {
 		return nil, ErrProtocol("server did not return the requested command catalog")
 	}
+	if effect != "" {
+		if body.Effect != effect {
+			return nil, ErrProtocol("server did not acknowledge the requested effect filter (requires Pipeline 0.6.0-2022.45 or later)")
+		}
+		if !catalogMatchesEffect(body.Commands, body.Groups, effect) {
+			return nil, ErrProtocol("command catalog contains entries outside the requested effect")
+		}
+	}
 	return raw, nil
+}
+
+// Check every leaf, including commands present under multiple tag paths.
+func catalogMatchesEffect(commands, groups []json.RawMessage, effect string) bool {
+	for _, raw := range commands {
+		var command struct{ Effect string }
+		if json.Unmarshal(raw, &command) != nil || command.Effect != effect {
+			return false
+		}
+	}
+	for _, raw := range groups {
+		var group struct{ Commands, Children []json.RawMessage }
+		if json.Unmarshal(raw, &group) != nil || group.Commands == nil ||
+			!catalogMatchesEffect(group.Commands, group.Children, effect) {
+			return false
+		}
+	}
+	return true
 }
 
 // DefaultRoundTripTimeout is the client-side round-trip ceiling for a single

@@ -13,7 +13,7 @@ namespace Unity.Pipeline.Runtime.Commands
     {
         const int MaxTimeoutMs = 86_400_000;
 
-        [CliCommand("eval", "Compile and evaluate a C# snippet, including await expressions.", MainThreadRequired = true, Tags = new[] { "scripts/eval" })]
+        [CliCommand("eval", "Compile and evaluate a C# snippet, including await expressions.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/eval" })]
         public static Task<EvalResponse> EvaluateCode(
             [CliArg("code", "C# code to evaluate", Required = true)] string code,
             [CliArg("timeout", "Timeout in milliseconds")] int timeout = 5000,
@@ -24,7 +24,7 @@ namespace Unity.Pipeline.Runtime.Commands
             return EvaluateSource(code, timeout, "eval", dryRun);
         }
 
-        [CliCommand("eval_file", "Evaluate a C# snippet read from an existing .cs file.", MainThreadRequired = true, Tags = new[] { "scripts/eval" })]
+        [CliCommand("eval_file", "Evaluate a C# snippet read from an existing .cs file.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/eval" })]
         public static Task<EvalResponse> EvaluateFile(
             [CliArg("file", "Path to a .cs file to evaluate", Required = true)] string file,
             [CliArg("timeout", "Timeout in milliseconds")] int timeout = 5000,

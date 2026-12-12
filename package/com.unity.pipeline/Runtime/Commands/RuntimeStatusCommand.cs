@@ -203,7 +203,7 @@ namespace Unity.Pipeline.Runtime.Commands
     /// </summary>
     static class RuntimeStatusCommand
     {
-        [CliCommand("runtime_status", "Get comprehensive runtime application status", MainThreadRequired = true, RuntimeOnly = true, Tags = new[] { "runtime" })]
+        [CliCommand("runtime_status", "Get comprehensive runtime application status", MainThreadRequired = true, RuntimeOnly = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "runtime" })]
         public static RuntimeStatusResponse GetRuntimeStatus()
         {
             try

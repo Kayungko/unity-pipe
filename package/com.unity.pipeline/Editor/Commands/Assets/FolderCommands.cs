@@ -15,7 +15,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
     /// </summary>
     static class FolderCommands
     {
-        [CliCommand("create_folder", "Create a folder under the authoring root (creates intermediate folders).", Tags = new[] { "assets" })]
+        [CliCommand("create_folder", "Create a folder under the authoring root (creates intermediate folders).", Effect = CommandEffect.Stateful, Tags = new[] { "assets" })]
         public static AuthoringResult CreateFolder(
             [CliArg("path", "Folder path relative to the authoring root (default Assets/); the Assets/ prefix is optional. e.g. Gameplay/Enemies or Assets/Gameplay/Enemies", Required = true)] string path)
         {

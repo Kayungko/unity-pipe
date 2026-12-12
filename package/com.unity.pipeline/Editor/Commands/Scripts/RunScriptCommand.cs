@@ -44,7 +44,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
         [CliCommand("run_script",
             "Compile a project C# file in memory (no domain reload) and execute a named static entry point. " +
             "The builder-pattern path for bulk construction. Still arbitrary code execution — shares eval's capability gate.",
-            MainThreadRequired = true, Tags = new[] { "scripts/eval" })]
+            MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/eval" })]
         public static async Task<RunScriptResponse> RunScript(
             [CliArg("file", "Path to a .cs file to compile. Relative paths resolve against the PROJECT ROOT (the parent of Assets/), not the process working directory. May live OUTSIDE Assets/ (e.g. AgentScripts/) so writing it never triggers an asset import or domain reload.", Required = true)] string file,
             [CliArg("entry", "Entry point as Namespace.Type.Method (or Type.Method, or a bare Method name). Default: the single public static method if unambiguous, else a method named Main. Static methods only in v1. Ephemeral mode only (rejected with mode=hotpatch, which never invokes an entry point).")] string entry = null,

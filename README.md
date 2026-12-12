@@ -181,6 +181,25 @@ Windows Runner 可使用 [GitHub Actions 模板](examples/ci/unity-windows.yml) 
 
 `upipe schema --json` 可在没有 Editor 时读取本地命令的调用形式、参数类型、默认值和实例要求。例如 `upipe schema watch test --json`。连接 Editor 或开发 Player 后，用 `upipe commands --full --json` 读取实例公布的命令。
 
+### 按命令效果发现能力
+
+从 CLI v0.6.0 和 Pipeline `0.6.0-2022.45` 起，可在目标实例上按 `--effect` 筛选。先按标签浏览，再读具体参数。Editor 和 Player 各自返回当前可见的目录，命令能否运行还取决于模式、依赖与参数。
+
+```powershell
+upipe commands --project-path $project --effect read_only --group-by tag --json
+upipe commands --player-path $playerDir --effect stateful --tag runtime/input --full --json
+upipe help runtime_interact --player-path $playerDir --json
+```
+
+| effect | 含义 | 示例 |
+| --- | --- | --- |
+| `read_only` | 查询状态，可能访问服务或缓存 | `runtime_query`、`build_status` |
+| `stateful` | 改变会话、执行交互、可撤销编辑或创建新输出 | `runtime_interact`、`set_selection` |
+| `destructive` | 可能覆盖或删除内容、丢弃状态、更改工程设置或执行任意操作 | `delete_asset`、`menu`、`batch`、`eval` |
+| `unknown` | 项目或扩展命令未声明效果，需先确认行为 | 未设置 `CliCommand.Effect` 的命令 |
+
+筛选和 `--query`、`--tag` 取交集。按命令支持的最高影响归类，即便某次传入 `dry_run` 也不降级。效果声明不改变权限、确认参数、批处理回滚或重试规则。旧包未确认筛选时返回退出码 30，可去掉 `--effect` 查看原始目录，不能把缺失声明当作只读。
+
 v0.2.5 起，CLI 自带同版本的 Skill。用 `upipe plugin show --skill unity-pipeline --json` 查看内容和 SHA256，用 `upipe plugin install --codex --skill unity-pipeline --bundled --json` 安装到 Codex。可以用 `--target-dir <目录>` 代替客户端选项，将 Skill 装到隔离目录。开发时仍可用 `--from <仓库目录>` 安装工作树里的版本。
 
 ### 构建后启动并截图

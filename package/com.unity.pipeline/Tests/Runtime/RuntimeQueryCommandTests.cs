@@ -1,10 +1,45 @@
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using System.Linq;
+using Unity.Pipeline.Commands;
 using Unity.Pipeline.Runtime.Commands;
 using UnityEngine;
 
 namespace Unity.Pipeline.Tests.Runtime
 {
+    public class CommandEffectTests
+    {
+        [Test]
+        public void BuiltInCommandsDeclareEffects()
+        {
+            var commands = CommandRegistry.DiscoverCommands()
+                .Where(c => !c.IsDynamic && (c.Package == "Unity.Pipeline" || c.Package == "Unity.Pipeline.Editor"))
+                .ToDictionary(c => c.Name);
+            CollectionAssert.IsEmpty(commands.Values.Where(c => c.Effect == CommandEffect.Unknown)
+                .Select(c => c.Name).ToArray());
+            Assert.AreEqual(CommandEffect.ReadOnly, commands["runtime_query"].Effect);
+            Assert.AreEqual(CommandEffect.Stateful, commands["runtime_interact"].Effect);
+            Assert.AreEqual(CommandEffect.Destructive, commands["eval"].Effect);
+#if UNITY_EDITOR
+            Assert.AreEqual(CommandEffect.Destructive, commands["menu"].Effect);
+            Assert.AreEqual(CommandEffect.Destructive, commands["batch"].Effect);
+            Assert.AreEqual(CommandEffect.Destructive, commands["profiler_analyze"].Effect);
+#endif
+        }
+
+        [Test]
+        public void NoEffectDeclarationStaysUnknown()
+        {
+            using (CommandRegistry.RegisterCommand("qa_undeclared_effect", "Effect test", (System.Func<int>)Read))
+            {
+                var command = CommandRegistry.DiscoverCommands().Single(c => c.Name == "qa_undeclared_effect");
+                Assert.AreEqual(CommandEffect.Unknown, command.Effect);
+            }
+        }
+
+        static int Read() => 1;
+    }
+
     public class RuntimeQueryCommandTests
     {
         GameObject root;

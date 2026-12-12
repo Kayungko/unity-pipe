@@ -33,7 +33,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
             "Set a serialized field on a component/asset. Supports primitives, enums, Vector/Color/Rect/Bounds, " +
             "object references (value = an ObjectRef: asset by guid/fileId/path or scene object by instanceId/hierarchyPath), " +
             "and array elements via 'name.Array.data[i]' (or 'name.Array.size' to resize).",
-            Tags = new[] { "scripts", "gameobjects/components" })]
+            Effect = CommandEffect.Stateful, Tags = new[] { "scripts", "gameobjects/components" })]
         public static AuthoringResult SetSerializedField(
             [CliArg("target", "Reference to the component or asset to modify (globalId/path/guid/instanceId/hierarchyPath). May be a GameObject when 'component' is given.", Required = true)] ObjectRef target,
             [CliArg("field", "SerializedProperty path, e.g. 'speed', 'settings.speed', or 'waypoints.Array.data[0]'.", Required = true)] string field,
@@ -72,7 +72,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
             return result;
         }
 
-        [CliCommand("set_prefab_serialized_field", "Edit and save a field on a Prefab component in isolated Prefab contents.", Tags = new[] { "scripts", "prefabs" })]
+        [CliCommand("set_prefab_serialized_field", "Edit and save a field on a Prefab component in isolated Prefab contents.", Effect = CommandEffect.Destructive, Tags = new[] { "scripts", "prefabs" })]
         public static AuthoringResult SetPrefabSerializedField(
             [CliArg("target", "Prefab asset path and child, e.g. Assets/UI.prefab:Root/Child.", Required = true)] string target,
             [CliArg("component", "Component type on the Prefab object.", Required = true)] string component,
@@ -128,7 +128,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
             "Read serialized fields of a component/asset. Returns each top-level field's name, type and value " +
             "(object references are returned as re-usable handles). Pass 'field' to read a single SerializedProperty path. " +
             "Pass format='value' to return just the value(s) — a token-efficient read for scalars.",
-            Tags = new[] { "scripts", "gameobjects/components" })]
+            Effect = CommandEffect.ReadOnly, Tags = new[] { "scripts", "gameobjects/components" })]
         public static object GetSerializedFields(
             [CliArg("target", "Reference to the component or asset to read (globalId/path/guid/instanceId/hierarchyPath). May be a GameObject when 'component' is given.", Required = true)] ObjectRef target,
             [CliArg("field", "Optional single SerializedProperty path to read (e.g. 'speed' or 'items.Array.data[0]'). Omit to read all top-level fields.")] string field = null,

@@ -10,6 +10,10 @@ description: Use upipe to control the Unity Editor or a development Player, edit
 
 Use `upipe pkg-status --project-path <project> --json` to check the installed package independently of the CLI version. The Editor normally starts its server automatically (Windows `17800-17849`, elsewhere `7800-7849`). The development Player server uses `7900-7949` by default. Use instance discovery and explicit paths to choose the target. Command-specific guidance is under the package's `Documentation~/commands/`.
 
+For CLI v0.6.0 and Pipeline `0.6.0-2022.45`, use `upipe schema commands --json` then `upipe commands --project-path <project> --effect read_only --group-by tag --json`. For a Player use `--player-path <player-directory>`. Narrow by `--tag` and `--query`, then read `upipe help <name>` on the same target. An empty filtered result does not rule out commands with other effects.
+
+The strongest supported effect is declared per command. `read_only` inspects state. `stateful` can change the session, interact, edit or create output. `destructive` can overwrite, discard, delete or execute arbitrary actions. Treat `unknown` and absent declarations as unclassified. Never infer permission or retry safety from these labels. Exit 30 on an unsupported effect filter means the requested subset was not verified. Discover without the filter and inspect individual declarations.
+
 ## 0. Exit codes (branch on these, never parse stderr)
 
 | code | meaning |

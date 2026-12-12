@@ -2,6 +2,7 @@ package commands
 
 import (
 	"encoding/json"
+	"flag"
 	"strings"
 
 	"github.com/Kayungko/unity-pipe/internal/protocol"
@@ -14,21 +15,35 @@ func CommandsCommand() SubCommand {
 	return SubCommand{
 		Name:     "commands",
 		Aliases:  []string{"command-list"},
-		Synopsis: "list the commands exposed by the connected editor instance [--group-by flat|tag|package] [--tag <subtree>]",
+		Synopsis: "list commands on the connected Editor or Player [--group-by flat|tag|package] [--tag <subtree>] [--effect <effect>]",
 		Run: func(rt *Runtime, args []string) (any, error) {
 			fs := newFlagSet("upipe commands")
 			full := fs.Bool("full", false, "include parameter JSON schemas (default: compact index)")
 			query := fs.String("query", "", "case-insensitive substring filter on name/description/tags")
 			group := fs.String("group-by", "flat", "flat command list, tag tree, or package groups")
 			tag := fs.String("tag", "", "filter to a tag subtree")
+			effect := fs.String("effect", "", "filter by declared effect: read_only, stateful, destructive or unknown (Pipeline 0.6.0-2022.45+)")
 			attachShared(fs, rt.Opts)
 			if err := fs.Parse(args); err != nil {
 				return nil, usageErr("commands: " + err.Error())
+			}
+			if fs.NArg() != 0 {
+				return nil, usageErr("commands: use --query to search by name")
 			}
 			switch *group {
 			case "flat", "tag", "package":
 			default:
 				return nil, usageErr("commands: --group-by must be flat, tag, or package")
+			}
+			effectSet := false
+			fs.Visit(func(f *flag.Flag) { effectSet = effectSet || f.Name == "effect" })
+			if effectSet {
+				switch *effect {
+				case "read_only", "stateful", "destructive", "unknown":
+					return rt.Client.CommandCatalogByEffect(*group, *tag, *query, *full, *effect)
+				default:
+					return nil, usageErr("commands: --effect must be read_only, stateful, destructive, or unknown")
+				}
 			}
 			if *group != "flat" || *tag != "" {
 				return rt.Client.CommandCatalog(*group, *tag, *query, *full)

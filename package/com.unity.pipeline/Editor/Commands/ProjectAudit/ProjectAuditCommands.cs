@@ -70,7 +70,7 @@ namespace Unity.Pipeline.Editor.Commands.ProjectAudit
             EditorApplication.update += OnUpdate;
         }
 
-        [CliCommand("audit", "Run a Project Auditor static-analysis scan. Returns immediately; poll audit_status until status is 'completed', then read the CSV.", MainThreadRequired = false, Tags = new[] { "observability/audit" })]
+        [CliCommand("audit", "Run a Project Auditor static-analysis scan. Returns immediately; poll audit_status until status is 'completed', then read the CSV.", MainThreadRequired = false, Effect = CommandEffect.Destructive, Tags = new[] { "observability/audit" })]
         public static object Audit(
             [CliArg("categories", "Comma-separated issue categories to scan (e.g. Code,ProjectSetting,Texture). Default: all categories.")] string categories = "",
             [CliArg("output", "CSV output path (absolute or relative to the project root). Defaults to Temp/pipeline-audit/<scanId>.csv.")] string output = "")
@@ -103,7 +103,7 @@ namespace Unity.Pipeline.Editor.Commands.ProjectAudit
             return new { status = "scanning", scanId = s_ScanId, csvPath = s_CsvPath };
         }
 
-        [CliCommand("audit_status", "Get the status of the last audit: idle | scanning | completed | failed | interrupted | unavailable.", MainThreadRequired = false, Tags = new[] { "observability/audit" })]
+        [CliCommand("audit_status", "Get the status of the last audit: idle | scanning | completed | failed | interrupted | unavailable.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/audit" })]
         public static string AuditStatus()
         {
             if (!TryResolve(out _, out var error))

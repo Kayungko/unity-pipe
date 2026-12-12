@@ -1,0 +1,1701 @@
+diff --git a/com.unity.pipeline/Documentation~/commands/editor-lifecycle-and-observability.md b/com.unity.pipeline/Documentation~/commands/editor-lifecycle-and-observability.md
+index c34ce07..1f83300 100644
+--- a/com.unity.pipeline/Documentation~/commands/editor-lifecycle-and-observability.md
++++ b/com.unity.pipeline/Documentation~/commands/editor-lifecycle-and-observability.md
+@@ -56,7 +56,16 @@ Use `pause=true` to pause Play Mode on the matching frame. When both capture and
+
+ Poll with `wait_status` and pass the ID as `wait_id`. The CLI returns the terminal result under `error.data` for `timed_out` (21), `cancelled` (22), `failed` or `interrupted` (20). Use `wait_cancel` to stop a pending wait. A domain reload interrupts pending waits and retains their terminal results in the current Editor session. The limit is 32 pending waits and 128 retained results.
+
+-The command catalog advertises `effect` as `read_only`, `stateful`, `destructive`, or `unknown`. Unknown is the default for commands without an explicit declaration.
++The command catalog advertises the strongest supported effect, even for calls that accept a dry run. The declaration describes command behavior. It does not grant permission, guarantee availability, or authorize automatic replay.
++
++| Effect | Interpretation |
++| --- | --- |
++| `read_only` | Inspects state without requesting a change to project content or the running session. May query external services or populate caches. |
++| `stateful` | Changes session state, performs an interaction, makes an undoable edit, or creates new output without replacing existing content. |
++| `destructive` | Can delete or overwrite content, discard state, change project settings, replace Profiler history, or run arbitrary operations. |
++| `unknown` | No explicit declaration. Never infer read-only behavior from the command name. |
++
++On 0.6.0-2022.45 or later, `GET /api/commands?effect=read_only` filters before pagination and grouping. Combine with `query` and `tag`. Check the top-level `effect` acknowledgment because older servers may silently ignore new filters. Unfiltered requests retain the previous shape.
+
+ ### `editor_quit`
+
+diff --git a/com.unity.pipeline/Editor/Commands/Animation/AnimationClipCommands.cs b/com.unity.pipeline/Editor/Commands/Animation/AnimationClipCommands.cs
+index 32ede45..b6c2d40 100644
+--- a/com.unity.pipeline/Editor/Commands/Animation/AnimationClipCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Animation/AnimationClipCommands.cs
+@@ -33,7 +33,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("create_animation_clip",
+             "Create an empty .anim AnimationClip asset under the authoring root, with an optional frame rate and loop flag.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/clip" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/clip" })]
+         public static AuthoringResult CreateAnimationClip(
+             [CliArg("path", "Asset path ending in .anim, relative to the authoring root. The Assets/ prefix is optional.", Required = true)] string path,
+             [CliArg("frameRate", "Sampling frame rate of the clip (default 60).")] float frameRate = 60f,
+@@ -86,7 +86,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+             "Add or replace a single float curve binding on an AnimationClip (via AnimationUtility.SetEditorCurve). " +
+             "Replacing an existing binding overwrites it rather than duplicating.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/clip" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/clip" })]
+         public static SetAnimationCurveResult SetAnimationCurve(
+             [CliArg("clip", "Reference to the AnimationClip to edit (path / guid / globalId).", Required = true)] ObjectRef clip,
+             [CliArg("path", "GameObject path relative to the animated root the property lives on. Empty string (default) targets the root.")] string path = "",
+@@ -134,7 +134,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("get_animation_clip",
+             "Read an AnimationClip's metadata and all float curve bindings (optionally with keyframes).",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/clip" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "animation/clip" })]
+         public static AnimationClipInfo GetAnimationClip(
+             [CliArg("clip", "Reference to the AnimationClip to read (path / guid / globalId).", Required = true)] ObjectRef clip,
+             [CliArg("includeKeys", "If true, include each binding's keyframes (default false).")] bool includeKeys = false)
+@@ -187,7 +187,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("remove_animation_curve",
+             "Remove a float curve binding from an AnimationClip (SetEditorCurve(clip, binding, null)). Destructive: requires confirm=true.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/clip" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/clip" })]
+         public static SetAnimationCurveResult RemoveAnimationCurve(
+             [CliArg("clip", "Reference to the AnimationClip to edit (path / guid / globalId).", Required = true)] ObjectRef clip,
+             [CliArg("path", "GameObject path relative to the animated root the binding lives on. Empty string (default) targets the root.")] string path = "",
+diff --git a/com.unity.pipeline/Editor/Commands/Animation/AnimatorControllerCommands.cs b/com.unity.pipeline/Editor/Commands/Animation/AnimatorControllerCommands.cs
+index b5c1a35..2863355 100644
+--- a/com.unity.pipeline/Editor/Commands/Animation/AnimatorControllerCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Animation/AnimatorControllerCommands.cs
+@@ -32,7 +32,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("create_animator_controller",
+             "Create an .controller AnimatorController asset (with a default Base Layer) under the authoring root.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/animator" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/animator" })]
+         public static AuthoringResult CreateAnimatorController(
+             [CliArg("path", "Asset path ending in .controller, relative to the authoring root. The Assets/ prefix is optional.", Required = true)] string path,
+             [CliArg("confirm", "Required (true) only when overwriting an existing asset at the path.")] bool confirm = false,
+@@ -71,7 +71,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("add_animator_parameter",
+             "Add a parameter (Float | Int | Bool | Trigger) to an AnimatorController. A duplicate name returns code 'duplicate_parameter'.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/animator" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/animator" })]
+         public static object AddAnimatorParameter(
+             [CliArg("controller", "Reference to the AnimatorController to edit (path / guid / globalId).", Required = true)] ObjectRef controller,
+             [CliArg("name", "Parameter name.", Required = true)] string name,
+@@ -138,7 +138,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("add_animator_layer",
+             "Add a layer to an AnimatorController.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/animator" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/animator" })]
+         public static object AddAnimatorLayer(
+             [CliArg("controller", "Reference to the AnimatorController to edit (path / guid / globalId).", Required = true)] ObjectRef controller,
+             [CliArg("name", "Layer name.", Required = true)] string name,
+@@ -182,7 +182,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+             "Add a state to a layer, optionally with a motion (AnimationClip or BlendTree) and as the layer default. " +
+             "A layer name with no match returns code 'layer_not_found'.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/animator" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/animator" })]
+         public static object AddAnimatorState(
+             [CliArg("controller", "Reference to the AnimatorController to edit (path / guid / globalId).", Required = true)] ObjectRef controller,
+             [CliArg("layer", "Layer index (int) or name (string). Default 0 (Base Layer).")] JToken layer = null,
+@@ -259,7 +259,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+             "Add a transition between two states (or from AnyState/Entry, to Exit) on a layer, with optional conditions. " +
+             "Validates that the states exist and each condition's parameter exists and its mode matches the parameter type.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/animator" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/animator" })]
+         public static object AddAnimatorTransition(
+             [CliArg("controller", "Reference to the AnimatorController to edit (path / guid / globalId).", Required = true)] ObjectRef controller,
+             [CliArg("layer", "Layer index (int) or name (string). Default 0 (Base Layer).")] JToken layer = null,
+@@ -385,7 +385,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("get_animator_controller",
+             "Read an AnimatorController's full structure: parameters, layers, states (with motion / default), and transitions (with conditions).",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/animator" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "animation/animator" })]
+         public static AnimatorControllerInfo GetAnimatorController(
+             [CliArg("controller", "Reference to the AnimatorController to read (path / guid / globalId).", Required = true)] ObjectRef controller)
+         {
+diff --git a/com.unity.pipeline/Editor/Commands/Animation/TimelineCommands.cs b/com.unity.pipeline/Editor/Commands/Animation/TimelineCommands.cs
+index ba4d9f3..f962bda 100644
+--- a/com.unity.pipeline/Editor/Commands/Animation/TimelineCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Animation/TimelineCommands.cs
+@@ -50,7 +50,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("create_timeline",
+             "Create a .playable TimelineAsset under the authoring root (optional frame rate). Requires the com.unity.timeline package.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/timeline" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/timeline" })]
+         public static object CreateTimeline(
+             [CliArg("path", "Asset path ending in .playable, relative to the authoring root. The Assets/ prefix is optional.", Required = true)] string path,
+             [CliArg("frameRate", "Timeline frame rate (default 60).")] float frameRate = 60f,
+@@ -100,7 +100,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("add_timeline_track",
+             "Add a track (Animation | Audio | Activation | Control | Playable | Signal | Marker) to a TimelineAsset, optionally nested under a parent group/track. Requires the com.unity.timeline package.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/timeline" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/timeline" })]
+         public static object AddTimelineTrack(
+             [CliArg("timeline", "Reference to the TimelineAsset to edit (path / guid / globalId).", Required = true)] ObjectRef timeline,
+             [CliArg("trackType", "Track type: Animation | Audio | Activation | Control | Playable | Signal | Marker.", Required = true)] string trackType = null,
+@@ -158,7 +158,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("add_timeline_clip",
+             "Add a clip to a named track on a TimelineAsset. For Animation tracks pass an AnimationClip asset; for Audio tracks an AudioClip. Requires the com.unity.timeline package.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/timeline" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "animation/timeline" })]
+         public static object AddTimelineClip(
+             [CliArg("timeline", "Reference to the TimelineAsset to edit (path / guid / globalId).", Required = true)] ObjectRef timeline,
+             [CliArg("track", "Target track name.", Required = true)] string track = null,
+@@ -234,7 +234,7 @@ namespace Unity.Pipeline.Editor.Commands.Animation
+         [CliCommand("get_timeline",
+             "Read a TimelineAsset's structure: frame rate, duration, and its tracks with their clips. Requires the com.unity.timeline package.",
+             MainThreadRequired = true,
+-            Tags = new[] { "animation/timeline" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "animation/timeline" })]
+         public static object GetTimeline(
+             [CliArg("timeline", "Reference to the TimelineAsset to read (path / guid / globalId).", Required = true)] ObjectRef timeline)
+         {
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/AssetCommands.cs b/com.unity.pipeline/Editor/Commands/Assets/AssetCommands.cs
+index 790171d..9a868e7 100644
+--- a/com.unity.pipeline/Editor/Commands/Assets/AssetCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Assets/AssetCommands.cs
+@@ -94,7 +94,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+         }
+ #endif
+
+-        [CliCommand("create_asset", "Create a new ScriptableObject (or other UnityEngine.Object) asset of the given type at a path under the authoring root.", Tags = new[] { "assets" })]
++        [CliCommand("create_asset", "Create a new ScriptableObject (or other UnityEngine.Object) asset of the given type at a path under the authoring root.", Effect = CommandEffect.Destructive, Tags = new[] { "assets" })]
+         public static AuthoringResult CreateAsset(
+             [CliArg("path", "Asset path relative to the authoring root, including extension (e.g. Data/Config.asset or Materials/Wall.mat). The Assets/ prefix is optional.", Required = true)] string path,
+             [CliArg("type", "Fully-qualified or short type name to instantiate (e.g. UnityEngine.Material, MyGame.GameConfig). Must derive from UnityEngine.Object and be creatable.", Required = true)] string type,
+@@ -198,7 +198,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             return result;
+         }
+
+-        [CliCommand("import_asset", "Import an external file (e.g. a texture, model, audio clip) into the project by copying it to a path under the authoring root, then importing it.", Tags = new[] { "assets/import" })]
++        [CliCommand("import_asset", "Import an external file (e.g. a texture, model, audio clip) into the project by copying it to a path under the authoring root, then importing it.", Effect = CommandEffect.Destructive, Tags = new[] { "assets/import" })]
+         public static AuthoringResult ImportAsset(
+             [CliArg("source", "Absolute filesystem path to the external file to import.", Required = true)] string source,
+             [CliArg("path", "Destination asset path relative to the authoring root, including extension. The Assets/ prefix is optional.", Required = true)] string path,
+@@ -231,7 +231,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             return result;
+         }
+
+-        [CliCommand("move_asset", "Move (or rename via a new path) an asset to a new location under the authoring root. Preserves the asset's GUID.", Tags = new[] { "assets" })]
++        [CliCommand("move_asset", "Move (or rename via a new path) an asset to a new location under the authoring root. Preserves the asset's GUID.", Effect = CommandEffect.Destructive, Tags = new[] { "assets" })]
+         public static AuthoringResult MoveAsset(
+             [CliArg("asset", "Reference to the asset to move (path / guid / globalId).", Required = true)] ObjectRef asset,
+             [CliArg("destination", "Destination asset path relative to the authoring root, including extension. The Assets/ prefix is optional.", Required = true)] string destination,
+@@ -267,7 +267,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             return result;
+         }
+
+-        [CliCommand("copy_asset", "Copy an asset to a new path under the authoring root. The copy gets a fresh GUID.", Tags = new[] { "assets" })]
++        [CliCommand("copy_asset", "Copy an asset to a new path under the authoring root. The copy gets a fresh GUID.", Effect = CommandEffect.Destructive, Tags = new[] { "assets" })]
+         public static AuthoringResult CopyAsset(
+             [CliArg("asset", "Reference to the asset to copy (path / guid / globalId).", Required = true)] ObjectRef asset,
+             [CliArg("destination", "Destination asset path relative to the authoring root, including extension. The Assets/ prefix is optional.", Required = true)] string destination,
+@@ -303,7 +303,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             return result;
+         }
+
+-        [CliCommand("rename_asset", "Rename an asset in place (keeps it in the same folder, keeps its GUID).", Tags = new[] { "assets" })]
++        [CliCommand("rename_asset", "Rename an asset in place (keeps it in the same folder, keeps its GUID).", Effect = CommandEffect.Destructive, Tags = new[] { "assets" })]
+         public static AuthoringResult RenameAsset(
+             [CliArg("asset", "Reference to the asset to rename (path / guid / globalId).", Required = true)] ObjectRef asset,
+             [CliArg("new_name", "New file name WITHOUT a folder path. The extension is preserved if omitted.", Required = true)] string newName,
+@@ -338,7 +338,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             return result;
+         }
+
+-        [CliCommand("delete_asset", "Delete an asset from the project. Destructive: requires confirm=true.", Tags = new[] { "assets" })]
++        [CliCommand("delete_asset", "Delete an asset from the project. Destructive: requires confirm=true.", Effect = CommandEffect.Destructive, Tags = new[] { "assets" })]
+         public static AuthoringResult DeleteAsset(
+             [CliArg("asset", "Reference to the asset to delete (path / guid / globalId).", Required = true)] ObjectRef asset,
+             [CliArg("confirm", "Must be true to actually delete. Without it the command refuses (destructive guard).")] bool confirm = false,
+@@ -363,7 +363,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             return result;
+         }
+
+-        [CliCommand("find_assets", "Find assets by type and/or name and/or label, returning their path, GUID and type. At least one filter is required.", Tags = new[] { "assets" })]
++        [CliCommand("find_assets", "Find assets by type and/or name and/or label, returning their path, GUID and type. At least one filter is required.", Effect = CommandEffect.ReadOnly, Tags = new[] { "assets" })]
+         public static FindAssetsResult FindAssets(
+             [CliArg("type", "Type name to filter by (e.g. Material, GameObject, ScriptableObject, MyGame.GameConfig). Resolved to a System.Type and matched against each asset's actual main type.")] string type = null,
+             [CliArg("name", "Name substring to filter by (AssetDatabase name filter).")] string name = null,
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/AssetImportCommands.cs b/com.unity.pipeline/Editor/Commands/Assets/AssetImportCommands.cs
+index 47164e0..aac889d 100644
+--- a/com.unity.pipeline/Editor/Commands/Assets/AssetImportCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Assets/AssetImportCommands.cs
+@@ -54,7 +54,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             "Default", "Standalone", "iOS", "Android", "WebGL", "tvOS"
+         };
+
+-        [CliCommand("set_import_settings", "Set import settings on an asset's AssetImporter (default platform top-level properties, or a texture/audio per-platform override) and re-import it.", Tags = new[] { "assets/import" })]
++        [CliCommand("set_import_settings", "Set import settings on an asset's AssetImporter (default platform top-level properties, or a texture/audio per-platform override) and re-import it.", Effect = CommandEffect.Destructive, Tags = new[] { "assets/import" })]
+         public static SetImportSettingsResult SetImportSettings(
+             [CliArg("asset", "Reference to the asset whose importer to edit (path / guid / globalId).", Required = true)] ObjectRef asset,
+             [CliArg("settings", "JSON object of importer property/field names to values, e.g. {\"isReadable\": true, \"textureType\": \"NormalMap\"}. For platform != Default on a texture/audio importer, keys map onto the platform-settings struct (e.g. maxTextureSize, format, compressionFormat, quality, and overridden).", Required = true)] JObject settings,
+@@ -119,7 +119,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             return result;
+         }
+
+-        [CliCommand("get_import_settings", "Read an asset's import settings, structured by importer type (texture/model/audio), including the default-platform fields and (for textures/audio) one platform override block.", Tags = new[] { "assets/import" })]
++        [CliCommand("get_import_settings", "Read an asset's import settings, structured by importer type (texture/model/audio), including the default-platform fields and (for textures/audio) one platform override block.", Effect = CommandEffect.ReadOnly, Tags = new[] { "assets/import" })]
+         public static GetImportSettingsResult GetImportSettings(
+             [CliArg("asset", "Reference to the asset whose importer to read (path / guid / globalId).", Required = true)] ObjectRef asset,
+             [CliArg("platform", "Platform whose override to read: Default | Standalone | iOS | Android | WebGL | tvOS. Defaults to Default.")] string platform = "Default")
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/FolderCommands.cs b/com.unity.pipeline/Editor/Commands/Assets/FolderCommands.cs
+index 327dc23..554063a 100644
+--- a/com.unity.pipeline/Editor/Commands/Assets/FolderCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Assets/FolderCommands.cs
+@@ -15,7 +15,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+     /// </summary>
+     static class FolderCommands
+     {
+-        [CliCommand("create_folder", "Create a folder under the authoring root (creates intermediate folders).", Tags = new[] { "assets" })]
++        [CliCommand("create_folder", "Create a folder under the authoring root (creates intermediate folders).", Effect = CommandEffect.Stateful, Tags = new[] { "assets" })]
+         public static AuthoringResult CreateFolder(
+             [CliArg("path", "Folder path relative to the authoring root (default Assets/); the Assets/ prefix is optional. e.g. Gameplay/Enemies or Assets/Gameplay/Enemies", Required = true)] string path)
+         {
+diff --git a/com.unity.pipeline/Editor/Commands/Assets/TextFileCommands.cs b/com.unity.pipeline/Editor/Commands/Assets/TextFileCommands.cs
+index 8be2e0a..fcbb5bd 100644
+--- a/com.unity.pipeline/Editor/Commands/Assets/TextFileCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Assets/TextFileCommands.cs
+@@ -22,7 +22,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+     /// </summary>
+     static class TextFileCommands
+     {
+-        [CliCommand("read_text_file", "Read a UTF-8 text file under the authoring root and return its contents.", MainThreadRequired = true, Tags = new[] { "assets/text" })]
++        [CliCommand("read_text_file", "Read a UTF-8 text file under the authoring root and return its contents.", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "assets/text" })]
+         public static ReadTextFileResult ReadTextFile(
+             [CliArg("path", "Text file path relative to the authoring root. The Assets/ prefix is optional.", Required = true)] string path,
+             [CliArg("max_bytes", "Reject files larger than this many bytes (default 1048576 = 1 MiB) to avoid huge payloads.")] int maxBytes = 1024 * 1024)
+@@ -47,7 +47,7 @@ namespace Unity.Pipeline.Editor.Commands.Assets
+             };
+         }
+
+-        [CliCommand("write_text_file", "Write UTF-8 text to a file under the authoring root, then import it. Overwriting an existing file requires confirm=true.", Tags = new[] { "assets/text" })]
++        [CliCommand("write_text_file", "Write UTF-8 text to a file under the authoring root, then import it. Overwriting an existing file requires confirm=true.", Effect = CommandEffect.Destructive, Tags = new[] { "assets/text" })]
+         public static AuthoringResult WriteTextFile(
+             [CliArg("path", "Text file path relative to the authoring root, including extension. The Assets/ prefix is optional.", Required = true)] string path,
+             [CliArg("contents", "The full text content to write (replaces the file).", Required = true)] string contents,
+diff --git a/com.unity.pipeline/Editor/Commands/Authoring/AuthoringConfigCommands.cs b/com.unity.pipeline/Editor/Commands/Authoring/AuthoringConfigCommands.cs
+index f31bb4f..0b70b86 100644
+--- a/com.unity.pipeline/Editor/Commands/Authoring/AuthoringConfigCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Authoring/AuthoringConfigCommands.cs
+@@ -10,13 +10,13 @@ namespace Unity.Pipeline.Editor.Commands.Authoring
+     /// </summary>
+     static class AuthoringConfigCommands
+     {
+-        [CliCommand("get_authoring_root", "Get the base folder (under Assets/) that bare authoring paths resolve against.", Tags = new[] { "authoring" })]
++        [CliCommand("get_authoring_root", "Get the base folder (under Assets/) that bare authoring paths resolve against.", Effect = CommandEffect.ReadOnly, Tags = new[] { "authoring" })]
+         public static object GetAuthoringRoot()
+         {
+             return new { root = ProjectPaths.AuthoringRoot };
+         }
+
+-        [CliCommand("set_authoring_root", "Set the base folder (under Assets/) that bare authoring paths resolve against and are confined to. Use 'Assets' for full project access.", Tags = new[] { "authoring" })]
++        [CliCommand("set_authoring_root", "Set the base folder (under Assets/) that bare authoring paths resolve against and are confined to. Use 'Assets' for full project access.", Effect = CommandEffect.Stateful, Tags = new[] { "authoring" })]
+         public static object SetAuthoringRoot(
+             [CliArg("root", "Project-relative folder under Assets/, e.g. Assets/AgentWork. Use 'Assets' to allow the whole project.", Required = true)] string root)
+         {
+diff --git a/com.unity.pipeline/Editor/Commands/AutoTickCommand.cs b/com.unity.pipeline/Editor/Commands/AutoTickCommand.cs
+index c4a5a5e..60e6a2a 100644
+--- a/com.unity.pipeline/Editor/Commands/AutoTickCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/AutoTickCommand.cs
+@@ -48,7 +48,7 @@ namespace Unity.Pipeline.Editor.Commands
+         internal static bool IsEnabled => s_Enabled;
+         internal static long CurrentIntervalMs => s_IntervalMs;
+
+-        [CliCommand("set_autotick", "Keep the editor ticking while unfocused by forcing EditorApplication.SignalTick at a throttled rate", MainThreadRequired = true, Tags = new[] { "editor" })]
++        [CliCommand("set_autotick", "Keep the editor ticking while unfocused by forcing EditorApplication.SignalTick at a throttled rate", MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "editor" })]
+         public static string SetAutoTick(
+             [CliArg("enable", "Enable (true) or disable (false) auto-tick mode")] bool enable = true,
+             [CliArg("interval_ms", "Minimum milliseconds between forced ticks. 0 = every update (max rate, pegs a CPU core). Default 16 (~60Hz).")] int intervalMs = DefaultIntervalMs,
+diff --git a/com.unity.pipeline/Editor/Commands/Baking/LightingBakeCommands.cs b/com.unity.pipeline/Editor/Commands/Baking/LightingBakeCommands.cs
+index 87e6ccd..53ea877 100644
+--- a/com.unity.pipeline/Editor/Commands/Baking/LightingBakeCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Baking/LightingBakeCommands.cs
+@@ -53,7 +53,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+
+         #region bake_lighting
+
+-        [CliCommand("bake_lighting", "Trigger an async lightmap bake of the open scene(s) via Lightmapping.BakeAsync(). Returns immediately; poll lighting_bake_status until completed.", Tags = new[] { "baking/lighting" })]
++        [CliCommand("bake_lighting", "Trigger an async lightmap bake of the open scene(s) via Lightmapping.BakeAsync(). Returns immediately; poll lighting_bake_status until completed.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/lighting" })]
+         public static object BakeLighting(
+             [CliArg("confirm", "Recommended (true): a bake overwrites existing lightmap data. Accepted for parity; not required.")] bool confirm = false,
+             [CliArg("dry_run", "If true, validate there is an open bakeable scene and return the current lighting settings without baking.")] bool dryRun = false)
+@@ -98,7 +98,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return new { status = "baking", bakeId };
+         }
+
+-        [CliCommand("lighting_bake_status", "Get the status of the last lighting bake: idle | baking | completed.", MainThreadRequired = false, Tags = new[] { "baking/lighting" })]
++        [CliCommand("lighting_bake_status", "Get the status of the last lighting bake: idle | baking | completed.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "baking/lighting" })]
+         public static string LightingBakeStatus()
+         {
+             if (File.Exists(StatusFile))
+@@ -106,7 +106,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return "{\"status\":\"idle\"}";
+         }
+
+-        [CliCommand("cancel_lighting_bake", "Cancel an in-progress lighting bake (Lightmapping.Cancel()).", Tags = new[] { "baking/lighting" })]
++        [CliCommand("cancel_lighting_bake", "Cancel an in-progress lighting bake (Lightmapping.Cancel()).", Effect = CommandEffect.Stateful, Tags = new[] { "baking/lighting" })]
+         public static object CancelLightingBake()
+         {
+             var wasRunning = Lightmapping.isRunning;
+@@ -132,7 +132,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return new { cancelled = wasRunning };
+         }
+
+-        [CliCommand("clear_baked_lighting", "Clear baked lightmap data for the open scene(s). Destructive: requires confirm=true.", Tags = new[] { "baking/lighting" })]
++        [CliCommand("clear_baked_lighting", "Clear baked lightmap data for the open scene(s). Destructive: requires confirm=true.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/lighting" })]
+         public static object ClearBakedLighting(
+             [CliArg("confirm", "Must be true to actually clear (destructive, not undoable via Unity's Undo).")] bool confirm = false,
+             [CliArg("include_disk_cache", "If true, also clear the GI disk cache (Lightmapping.ClearDiskCache()).")] bool includeDiskCache = false,
+@@ -155,13 +155,13 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+
+         #region settings
+
+-        [CliCommand("get_lighting_settings", "Read the active LightingSettings (lightmapper, bounces, resolution, directional mode, AO, etc.).", Tags = new[] { "baking/lighting" })]
++        [CliCommand("get_lighting_settings", "Read the active LightingSettings (lightmapper, bounces, resolution, directional mode, AO, etc.).", Effect = CommandEffect.ReadOnly, Tags = new[] { "baking/lighting" })]
+         public static LightingSettingsResult GetLightingSettings()
+         {
+             return ReadLightingSettings();
+         }
+
+-        [CliCommand("set_lighting_settings", "Apply a subset of lighting settings to the active LightingSettings. Returns { applied[], unknown[] }.", Tags = new[] { "baking/lighting" })]
++        [CliCommand("set_lighting_settings", "Apply a subset of lighting settings to the active LightingSettings. Returns { applied[], unknown[] }.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/lighting" })]
+         public static object SetLightingSettings(
+             [CliArg("settings", "JSON object with a subset of lighting fields to set (same names/enums as get_lighting_settings).", Required = true)] JObject settings,
+             [CliArg("dry_run", "If true, validate the keys and report applied/unknown without changing anything.")] bool dryRun = false)
+diff --git a/com.unity.pipeline/Editor/Commands/Baking/NavMeshBakeCommands.cs b/com.unity.pipeline/Editor/Commands/Baking/NavMeshBakeCommands.cs
+index 7fcb0ed..3e6d457 100644
+--- a/com.unity.pipeline/Editor/Commands/Baking/NavMeshBakeCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Baking/NavMeshBakeCommands.cs
+@@ -65,7 +65,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+
+         #region bake_navmesh
+
+-        [CliCommand("bake_navmesh", "Trigger an async legacy NavMesh bake of the open scene(s) via UnityEditor.AI.NavMeshBuilder. Returns immediately; poll navmesh_bake_status until completed.", Tags = new[] { "baking/navmesh" })]
++        [CliCommand("bake_navmesh", "Trigger an async legacy NavMesh bake of the open scene(s) via UnityEditor.AI.NavMeshBuilder. Returns immediately; poll navmesh_bake_status until completed.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/navmesh" })]
+         public static object BakeNavMesh(
+             [CliArg("confirm", "Accepted for parity (a bake overwrites the existing NavMesh); not required.")] bool confirm = false,
+             [CliArg("dry_run", "If true, validate there is an open scene and return current NavMesh settings without baking.")] bool dryRun = false)
+@@ -100,7 +100,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return new { status = "baking", bakeId };
+         }
+
+-        [CliCommand("navmesh_bake_status", "Get the status of the last NavMesh bake: idle | baking | completed.", MainThreadRequired = false, Tags = new[] { "baking/navmesh" })]
++        [CliCommand("navmesh_bake_status", "Get the status of the last NavMesh bake: idle | baking | completed.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "baking/navmesh" })]
+         public static string NavMeshBakeStatus()
+         {
+             if (File.Exists(StatusFile))
+@@ -108,7 +108,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return "{\"status\":\"idle\"}";
+         }
+
+-        [CliCommand("cancel_navmesh_bake", "Cancel an in-progress NavMesh bake (NavMeshBuilder.Cancel()).", Tags = new[] { "baking/navmesh" })]
++        [CliCommand("cancel_navmesh_bake", "Cancel an in-progress NavMesh bake (NavMeshBuilder.Cancel()).", Effect = CommandEffect.Stateful, Tags = new[] { "baking/navmesh" })]
+         public static object CancelNavMeshBake()
+         {
+             var wasRunning = NavMeshBuilder.isRunning;
+@@ -134,7 +134,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return new { cancelled = wasRunning };
+         }
+
+-        [CliCommand("clear_navmesh", "Clear the baked NavMesh for the open scene(s). Destructive: requires confirm=true.", Tags = new[] { "baking/navmesh" })]
++        [CliCommand("clear_navmesh", "Clear the baked NavMesh for the open scene(s). Destructive: requires confirm=true.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/navmesh" })]
+         public static object ClearNavMesh(
+             [CliArg("confirm", "Must be true to actually clear (destructive, not undoable via Unity's Undo).")] bool confirm = false,
+             [CliArg("dry_run", "If true, report what would be cleared without clearing.")] bool dryRun = false)
+@@ -153,13 +153,13 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+
+         #region settings
+
+-        [CliCommand("get_navmesh_settings", "Read the default agent's legacy NavMesh bake settings (agentRadius/Height/Slope/Climb, minRegionArea, voxelSize).", Tags = new[] { "baking/navmesh" })]
++        [CliCommand("get_navmesh_settings", "Read the default agent's legacy NavMesh bake settings (agentRadius/Height/Slope/Climb, minRegionArea, voxelSize).", Effect = CommandEffect.ReadOnly, Tags = new[] { "baking/navmesh" })]
+         public static NavMeshSettingsResult GetNavMeshSettings()
+         {
+             return ReadNavMeshSettings();
+         }
+
+-        [CliCommand("set_navmesh_settings", "Apply a subset of legacy NavMesh bake settings to the default agent. Returns { applied[], unknown[] }.", Tags = new[] { "baking/navmesh" })]
++        [CliCommand("set_navmesh_settings", "Apply a subset of legacy NavMesh bake settings to the default agent. Returns { applied[], unknown[] }.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/navmesh" })]
+         public static object SetNavMeshSettings(
+             [CliArg("settings", "JSON object with a subset of NavMesh fields to set (same names as get_navmesh_settings).", Required = true)] JObject settings,
+             [CliArg("dry_run", "If true, validate the keys and report applied/unknown without changing anything.")] bool dryRun = false)
+@@ -198,7 +198,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+         /// bake path. We never reference that assembly, so probe for the type by reflection; absent → the
+         /// documented <c>package_not_found</c> result. Full multi-surface baking is a follow-up.
+         /// </summary>
+-        [CliCommand("bake_navmesh_surfaces", "Bake NavMeshSurface components (AI Navigation package). v1 stub: returns package_not_found when the package is absent.", Tags = new[] { "baking/navmesh" })]
++        [CliCommand("bake_navmesh_surfaces", "Bake NavMeshSurface components (AI Navigation package). v1 stub: returns package_not_found when the package is absent.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/navmesh" })]
+         public static object BakeNavMeshSurfaces()
+         {
+             var surfaceType = Type.GetType("Unity.AI.Navigation.NavMeshSurface, Unity.AI.Navigation")
+diff --git a/com.unity.pipeline/Editor/Commands/Baking/OcclusionBakeCommands.cs b/com.unity.pipeline/Editor/Commands/Baking/OcclusionBakeCommands.cs
+index 19503c4..3393f9a 100644
+--- a/com.unity.pipeline/Editor/Commands/Baking/OcclusionBakeCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Baking/OcclusionBakeCommands.cs
+@@ -46,7 +46,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+
+         #region bake_occlusion_culling
+
+-        [CliCommand("bake_occlusion_culling", "Trigger an async occlusion-culling bake of the open scene(s) via StaticOcclusionCulling.GenerateInBackground(). Returns immediately; poll occlusion_bake_status until completed.", Tags = new[] { "baking/occlusion" })]
++        [CliCommand("bake_occlusion_culling", "Trigger an async occlusion-culling bake of the open scene(s) via StaticOcclusionCulling.GenerateInBackground(). Returns immediately; poll occlusion_bake_status until completed.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/occlusion" })]
+         public static object BakeOcclusionCulling(
+             [CliArg("smallest_occluder", "Smallest object that will occlude others (meters). Defaults to Unity's current value.")] float smallestOccluder = Unset,
+             [CliArg("smallest_hole", "Smallest gap geometry can have that the view can see through (meters). Defaults to Unity's current value.")] float smallestHole = Unset,
+@@ -112,7 +112,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return new { status = "baking", bakeId };
+         }
+
+-        [CliCommand("occlusion_bake_status", "Get the status of the last occlusion bake: idle | baking | completed.", MainThreadRequired = false, Tags = new[] { "baking/occlusion" })]
++        [CliCommand("occlusion_bake_status", "Get the status of the last occlusion bake: idle | baking | completed.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "baking/occlusion" })]
+         public static string OcclusionBakeStatus()
+         {
+             if (File.Exists(StatusFile))
+@@ -120,7 +120,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return "{\"status\":\"idle\"}";
+         }
+
+-        [CliCommand("cancel_occlusion_bake", "Cancel an in-progress occlusion bake (StaticOcclusionCulling.Cancel()).", Tags = new[] { "baking/occlusion" })]
++        [CliCommand("cancel_occlusion_bake", "Cancel an in-progress occlusion bake (StaticOcclusionCulling.Cancel()).", Effect = CommandEffect.Stateful, Tags = new[] { "baking/occlusion" })]
+         public static object CancelOcclusionBake()
+         {
+             var wasRunning = StaticOcclusionCulling.isRunning;
+@@ -146,7 +146,7 @@ namespace Unity.Pipeline.Editor.Commands.Baking
+             return new { cancelled = wasRunning };
+         }
+
+-        [CliCommand("clear_occlusion_culling", "Clear baked occlusion-culling data for the open scene(s). Destructive: requires confirm=true.", Tags = new[] { "baking/occlusion" })]
++        [CliCommand("clear_occlusion_culling", "Clear baked occlusion-culling data for the open scene(s). Destructive: requires confirm=true.", Effect = CommandEffect.Destructive, Tags = new[] { "baking/occlusion" })]
+         public static object ClearOcclusionCulling(
+             [CliArg("confirm", "Must be true to actually clear (destructive, not undoable via Unity's Undo).")] bool confirm = false,
+             [CliArg("dry_run", "If true, report what would be cleared without clearing.")] bool dryRun = false)
+diff --git a/com.unity.pipeline/Editor/Commands/Batch/BatchCommand.cs b/com.unity.pipeline/Editor/Commands/Batch/BatchCommand.cs
+index 16f080d..5c02b23 100644
+--- a/com.unity.pipeline/Editor/Commands/Batch/BatchCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/Batch/BatchCommand.cs
+@@ -177,7 +177,7 @@ namespace Unity.Pipeline.Editor.Commands.Batch
+             "eval, eval_file, run_script, menu, open_scene/create_scene, async commands (run_tests/list_tests), " +
+             "runtime-only commands, and nested batch.",
+             MainThreadRequired = true,
+-            Tags = new[] { "batch" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "batch" })]
+         public static BatchResult Batch(
+             [CliArg("operations", "Ordered operations to run; each is { id?, command, params }. Max 200.", Required = true)] List<BatchOperationInput> operations = null,
+             [CliArg("transactional", "Group all ops into one Undo step and revert every applied op if any op fails. Default true. Forced false when on_error=continue. Rejects commands whose mutations Undo cannot revert (asset/file/settings writes).")] bool transactional = true,
+diff --git a/com.unity.pipeline/Editor/Commands/Build/BuildCommand.cs b/com.unity.pipeline/Editor/Commands/Build/BuildCommand.cs
+index 86bd9cd..0257381 100644
+--- a/com.unity.pipeline/Editor/Commands/Build/BuildCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/Build/BuildCommand.cs
+@@ -274,7 +274,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
+             "Status of the current/most recent build: idle | queued | building | completed | interrupted, with the full " +
+             "BuildReport (files, packedAssets, buildSteps, errors, warnings) once completed. Retained until the next build.",
+             MainThreadRequired = false,
+-            Tags = new[] { "build" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "build" })]
+         public static string BuildStatus()
+         {
+             string text;
+diff --git a/com.unity.pipeline/Editor/Commands/Build/BuildConfigCommands.cs b/com.unity.pipeline/Editor/Commands/Build/BuildConfigCommands.cs
+index d135d20..72d61d8 100644
+--- a/com.unity.pipeline/Editor/Commands/Build/BuildConfigCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Build/BuildConfigCommands.cs
+@@ -26,7 +26,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
+         [CliCommand("list_build_targets",
+             "List the known BuildTarget values with their group and whether build support is installed.",
+             MainThreadRequired = true,
+-            Tags = new[] { "build/targets" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "build/targets" })]
+         public static object ListBuildTargets()
+         {
+             var targets = new List<BuildTargetInfo>();
+@@ -69,7 +69,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
+         [CliCommand("get_build_settings",
+             "Read the current build configuration from EditorUserBuildSettings / EditorBuildSettings.",
+             MainThreadRequired = true,
+-            Tags = new[] { "build/settings" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "build/settings" })]
+         public static object GetBuildSettings()
+         {
+             var target = EditorUserBuildSettings.activeBuildTarget;
+@@ -98,7 +98,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
+             "Set mutable EditorUserBuildSettings fields. Does NOT manage scenes (use add_scene_to_build / " +
+             "remove_scene_from_build) or switch target (use switch_build_target). Use dry_run to preview.",
+             MainThreadRequired = true,
+-            Tags = new[] { "build/settings" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "build/settings" })]
+         public static object SetBuildSettings(
+             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] SetBuildSettingsInput settings = null,
+             [CliArg("confirm", "Apply the changes. Without it the call is refused.")] bool confirm = false,
+@@ -153,7 +153,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
+         [CliCommand("list_build_profiles",
+             "List Build Profile assets in the project (Unity 6 only). Returns feature_unavailable on earlier versions.",
+             MainThreadRequired = true,
+-            Tags = new[] { "build/settings" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "build/settings" })]
+         public static object ListBuildProfiles()
+         {
+             if (!BuildProfiles.IsSupported)
+diff --git a/com.unity.pipeline/Editor/Commands/Build/SwitchBuildTargetCommand.cs b/com.unity.pipeline/Editor/Commands/Build/SwitchBuildTargetCommand.cs
+index a3f293a..cd4ee39 100644
+--- a/com.unity.pipeline/Editor/Commands/Build/SwitchBuildTargetCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/Build/SwitchBuildTargetCommand.cs
+@@ -47,7 +47,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
+             "Switch the active build target (destructive, long-running: triggers a full reimport + domain " +
+             "reload). Requires confirm=true. Returns immediately; poll switch_build_target_status.",
+             MainThreadRequired = false,
+-            Tags = new[] { "build/targets" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "build/targets" })]
+         public static object SwitchBuildTarget(
+             [CliArg("target", "BuildTarget name to switch to (must be installed; see list_build_targets).", Required = true)] string target = "",
+             [CliArg("confirm", "Apply the switch. Without it the call is refused.")] bool confirm = false)
+@@ -106,7 +106,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
+         [CliCommand("switch_build_target_status",
+             "Status of the last target switch: idle | switching | completed (with success + activeBuildTarget).",
+             MainThreadRequired = false,
+-            Tags = new[] { "build/targets" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "build/targets" })]
+         public static string SwitchBuildTargetStatus()
+         {
+             if (File.Exists(StatusFile))
+diff --git a/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs b/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
+index d75aa08..346e643 100644
+--- a/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
+@@ -219,7 +219,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+                 width, height, savePath, includeInlineImage, maxResolution);
+         }
+
+-        [CliCommand("capture_editor_window", "Capture the pixels of an open Editor window by type or title.", Tags = new[] { "capture" })]
++        [CliCommand("capture_editor_window", "Capture the pixels of an open Editor window by type or title.", Effect = CommandEffect.Destructive, Tags = new[] { "capture" })]
+         public static CaptureResult CaptureEditorWindow(
+             [CliArg("window", "An open Editor window title or type.", Required = true)] string window,
+             [CliArg("save_path", "Optional project-relative PNG path.")] string savePath = null,
+@@ -232,7 +232,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+             return CaptureWindow(target, windows, $"window:{target.titleContent.text}", savePath, includeInlineImage, maxResolution);
+         }
+
+-        [CliCommand("capture_editor_element", "Crop a visible UI Toolkit element from an open Editor window.", Tags = new[] { "capture", "ui" })]
++        [CliCommand("capture_editor_element", "Crop a visible UI Toolkit element from an open Editor window.", Effect = CommandEffect.Destructive, Tags = new[] { "capture", "ui" })]
+         public static CaptureResult CaptureEditorElement(
+             [CliArg("window", "An open Editor window title or type.", Required = true)] string window,
+             [CliArg("selector", "A UI Toolkit #name or .class selector.", Required = true)] string selector,
+@@ -300,7 +300,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+             }
+         }
+
+-        [CliCommand("capture_asset_preview", "Capture an imported texture or Unity-generated asset thumbnail to PNG.", Tags = new[] { "capture", "assets" })]
++        [CliCommand("capture_asset_preview", "Capture an imported texture or Unity-generated asset thumbnail to PNG.", Effect = CommandEffect.Destructive, Tags = new[] { "capture", "assets" })]
+         public static async Task<CaptureResult> CaptureAssetPreview(
+             [CliArg("asset", "Asset reference by path, global ID or GUID.", Required = true)] ObjectRef asset,
+             [CliArg("save_path", "Optional project-relative PNG path.")] string savePath = null,
+diff --git a/com.unity.pipeline/Editor/Commands/FocusEditorCommand.cs b/com.unity.pipeline/Editor/Commands/FocusEditorCommand.cs
+index c330464..6ad89a0 100644
+--- a/com.unity.pipeline/Editor/Commands/FocusEditorCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/FocusEditorCommand.cs
+@@ -31,7 +31,7 @@ namespace Unity.Pipeline.Editor.Commands
+         static MethodInfo s_GuiViewFocus;
+         static bool s_Resolved;
+
+-        [CliCommand("editor_focus", "Bring the Unity Editor window to the foreground", MainThreadRequired = true, Tags = new[] { "editor" })]
++        [CliCommand("editor_focus", "Bring the Unity Editor window to the foreground", MainThreadRequired = true, Effect = CommandEffect.Stateful, Tags = new[] { "editor" })]
+         public static string FocusEditor()
+         {
+             if (!ResolveReflection(out var error))
+diff --git a/com.unity.pipeline/Editor/Commands/GameObjects/ComponentCommands.cs b/com.unity.pipeline/Editor/Commands/GameObjects/ComponentCommands.cs
+index 1b49bdd..9097889 100644
+--- a/com.unity.pipeline/Editor/Commands/GameObjects/ComponentCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/GameObjects/ComponentCommands.cs
+@@ -28,7 +28,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// <see cref="Undo.AddComponent{T}(GameObject)"/> via the non-generic overload so the addition
+         /// is reversible. Returns the new component's identity so its properties can be set next.
+         /// </summary>
+-        [CliCommand("add_component", "Add a component (by type name) to a GameObject.", Tags = new[] { "gameobjects/components" })]
++        [CliCommand("add_component", "Add a component (by type name) to a GameObject.", Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects/components" })]
+         public static AuthoringResult AddComponent(
+             [CliArg("target", "Handle of the GameObject.", Required = true)] ObjectRef target,
+             [CliArg("type", "Component type name (e.g. 'Rigidbody' or 'UnityEngine.Camera').", Required = true)] string type)
+@@ -57,7 +57,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         [CliCommand("remove_component",
+             "Remove a component from a GameObject. Provide either a component handle (target) or a GameObject handle (target) plus a type name.",
+-            Tags = new[] { "gameobjects/components" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "gameobjects/components" })]
+         public static AuthoringResult RemoveComponent(
+             [CliArg("target", "Handle of the component to remove, OR of the GameObject when 'type' is given.", Required = true)] ObjectRef target,
+             [CliArg("type", "Component type name to remove from the target GameObject (omit when 'target' already points at a component).")] string type = null)
+@@ -82,7 +82,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         [CliCommand("get_component_properties",
+             "Get a component's serialized properties as a JSON map. Address the component by handle, or by GameObject handle + type.",
+-            Tags = new[] { "gameobjects/components" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "gameobjects/components" })]
+         public static ComponentPropertiesResult GetComponentProperties(
+             [CliArg("target", "Handle of the component, OR of the GameObject when 'type' is given.", Required = true)] ObjectRef target,
+             [CliArg("type", "Component type name on the target GameObject (omit when 'target' is a component handle).")] string type = null)
+@@ -126,7 +126,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         [CliCommand("set_component_properties",
+             "Set serialized properties on a component (one Undo step). 'properties' maps property name -> value; object references accept an ObjectRef handle.",
+-            Tags = new[] { "gameobjects/components" })]
++            Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects/components" })]
+         public static ComponentPropertiesResult SetComponentProperties(
+             [CliArg("target", "Handle of the component, OR of the GameObject when 'type' is given.", Required = true)] ObjectRef target,
+             [CliArg("properties", "Map of serialized property name to value. Vectors/colors are arrays; object refs are handle objects.", Required = true, ArbitraryKeys = true)] JObject properties,
+diff --git a/com.unity.pipeline/Editor/Commands/GameObjects/GameObjectCommands.cs b/com.unity.pipeline/Editor/Commands/GameObjects/GameObjectCommands.cs
+index 1388faa..7954494 100644
+--- a/com.unity.pipeline/Editor/Commands/GameObjects/GameObjectCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/GameObjects/GameObjectCommands.cs
+@@ -38,7 +38,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         [CliCommand("create_gameobject",
+             "Create an empty GameObject or a built-in primitive (cube/sphere/capsule/cylinder/plane/quad) in the active scene.",
+-            Tags = new[] { "gameobjects" })]
++            Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects" })]
+         public static AuthoringResult CreateGameObject(
+             [CliArg("name", "Name for the new GameObject. Defaults to 'GameObject' (or the primitive name).")] string name = null,
+             [CliArg("primitive", "Optional primitive type: cube, sphere, capsule, cylinder, plane, quad. Omit for an empty GameObject.")] string primitive = null,
+@@ -73,7 +73,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         [CliCommand("create_gameobjects",
+             "Batch-create N empty GameObjects or primitives in one call. Optional positions/rotations/scales are arrays of [x,y,z] (length must equal count). Returns the created identities.",
+-            Tags = new[] { "gameobjects" })]
++            Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects" })]
+         public static CreateGameObjectsResult CreateGameObjects(
+             [CliArg("name", "Base name. With count>1 and no explicit names, objects are suffixed Name1..NameN.")] string name = null,
+             [CliArg("primitive", "Optional primitive type: cube, sphere, capsule, cylinder, plane, quad. Omit for empty GameObjects.")] string primitive = null,
+@@ -132,7 +132,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         [CliCommand("find_gameobjects",
+             "Find GameObjects in loaded scenes by name, tag, component type, and/or hierarchy path (filters are combined). Returns structured identities.",
+-            Tags = new[] { "gameobjects" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "gameobjects" })]
+         public static FindGameObjectsResult FindGameObjects(
+             [CliArg("name", "Exact name to match.")] string name = null,
+             [CliArg("tag", "Tag to match (e.g. 'Player').")] string tag = null,
+@@ -186,7 +186,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         [CliCommand("set_transform",
+             "Set a GameObject's local position/rotation(euler)/scale. Omitted channels are left unchanged.",
+-            Tags = new[] { "gameobjects" })]
++            Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects" })]
+         public static AuthoringResult SetTransform(
+             [CliArg("target", "Handle of the GameObject to modify.", Required = true)] ObjectRef target,
+             [CliArg("position", "Local position as [x,y,z].")] float[] position = null,
+@@ -219,7 +219,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         [CliCommand("set_parent",
+             "Reparent a GameObject under a new parent, or detach it to scene root when no parent is given.",
+-            Tags = new[] { "gameobjects" })]
++            Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects" })]
+         public static AuthoringResult SetParent(
+             [CliArg("target", "Handle of the GameObject to reparent.", Required = true)] ObjectRef target,
+             [CliArg("parent", "Handle of the new parent. Omit (or empty) to move the object to the scene root.")] ObjectRef parent = null,
+@@ -239,7 +239,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         }
+
+         /// <summary>Set a GameObject's active self-state.</summary>
+-        [CliCommand("set_active", "Set a GameObject's active self-state (activeSelf).", Tags = new[] { "gameobjects" })]
++        [CliCommand("set_active", "Set a GameObject's active self-state (activeSelf).", Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects" })]
+         public static AuthoringResult SetActive(
+             [CliArg("target", "Handle of the GameObject.", Required = true)] ObjectRef target,
+             [CliArg("active", "Desired active state.", Required = true)] bool active)
+@@ -259,7 +259,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// tag surfaces a clear error rather than silently creating one (tag creation is a project
+         /// settings mutation outside this command's scope).
+         /// </summary>
+-        [CliCommand("set_tag", "Set a GameObject's tag (the tag must already exist in the project).", Tags = new[] { "gameobjects" })]
++        [CliCommand("set_tag", "Set a GameObject's tag (the tag must already exist in the project).", Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects" })]
+         public static AuthoringResult SetTag(
+             [CliArg("target", "Handle of the GameObject.", Required = true)] ObjectRef target,
+             [CliArg("tag", "Tag to assign (must exist in the Tag Manager).", Required = true)] string tag)
+@@ -281,7 +281,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// Set a GameObject's layer by name or numeric index. A name is resolved via
+         /// <see cref="LayerMask.NameToLayer"/>; an out-of-range index or unknown name is rejected.
+         /// </summary>
+-        [CliCommand("set_layer", "Set a GameObject's layer by name or numeric index (0-31).", Tags = new[] { "gameobjects" })]
++        [CliCommand("set_layer", "Set a GameObject's layer by name or numeric index (0-31).", Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects" })]
+         public static AuthoringResult SetLayer(
+             [CliArg("target", "Handle of the GameObject.", Required = true)] ObjectRef target,
+             [CliArg("layer", "Layer name (e.g. 'UI') or numeric index 0-31.", Required = true)] string layer)
+@@ -299,7 +299,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         }
+
+         /// <summary>Rename a GameObject.</summary>
+-        [CliCommand("rename_gameobject", "Rename a GameObject.", Tags = new[] { "gameobjects" })]
++        [CliCommand("rename_gameobject", "Rename a GameObject.", Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects" })]
+         public static AuthoringResult RenameGameObject(
+             [CliArg("target", "Handle of the GameObject.", Required = true)] ObjectRef target,
+             [CliArg("name", "New name.", Required = true)] string name)
+@@ -322,7 +322,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// deletion is reversible. The result describes the object's identity captured *before*
+         /// destruction (the live object is gone afterwards).
+         /// </summary>
+-        [CliCommand("delete_gameobject", "Delete a GameObject from the scene (reversible via Undo).", Tags = new[] { "gameobjects" })]
++        [CliCommand("delete_gameobject", "Delete a GameObject from the scene (reversible via Undo).", Effect = CommandEffect.Destructive, Tags = new[] { "gameobjects" })]
+         public static AuthoringResult DeleteGameObject(
+             [CliArg("target", "Handle of the GameObject to delete.", Required = true)] ObjectRef target)
+         {
+diff --git a/com.unity.pipeline/Editor/Commands/Materials/MaterialCommands.cs b/com.unity.pipeline/Editor/Commands/Materials/MaterialCommands.cs
+index 42b52ac..ac104aa 100644
+--- a/com.unity.pipeline/Editor/Commands/Materials/MaterialCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Materials/MaterialCommands.cs
+@@ -33,7 +33,7 @@ namespace Unity.Pipeline.Editor.Commands.Materials
+     {
+         [CliCommand("get_material_properties",
+             "Read a material's shader, render queue, enabled keywords, and all shader properties with their current values (Color as [r,g,b,a], Vector as [x,y,z,w], Texture as an object reference).",
+-            Tags = new[] { "materials" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "materials" })]
+         public static MaterialPropertiesResult GetMaterialProperties(
+             [CliArg("material", "Reference to the .mat asset (or a loaded material) to read (path / guid / globalId / instanceId).", Required = true)] ObjectRef material)
+         {
+@@ -93,7 +93,7 @@ namespace Unity.Pipeline.Editor.Commands.Materials
+
+         [CliCommand("set_material_properties",
+             "Set shader properties on a material (Float/Range/Int=number; Color=[r,g,b,a] or \"#RRGGBBAA\" hex; Vector=[x,y,z,w]; Texture=an object reference or null to clear), optionally reassign the shader, set the render queue, and toggle keywords. Unknown names / type mismatches are reported in unknown[].",
+-            Tags = new[] { "materials" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "materials" })]
+         public static SetMaterialPropertiesResult SetMaterialProperties(
+             [CliArg("material", "Reference to the .mat asset (or a loaded material) to edit (path / guid / globalId / instanceId).", Required = true)] ObjectRef material,
+             [CliArg("shader", "Reassign the material's shader by name (e.g. \"Standard\", \"Universal Render Pipeline/Lit\", or a Shader Graph shader name). Applied before properties so new property names resolve against the new shader.")] string shader = null,
+diff --git a/com.unity.pipeline/Editor/Commands/Materials/ShaderCommands.cs b/com.unity.pipeline/Editor/Commands/Materials/ShaderCommands.cs
+index bc67cc1..ed7834a 100644
+--- a/com.unity.pipeline/Editor/Commands/Materials/ShaderCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Materials/ShaderCommands.cs
+@@ -24,7 +24,7 @@ namespace Unity.Pipeline.Editor.Commands.Materials
+     {
+         [CliCommand("list_shaders",
+             "Discover available shaders so an agent can pick a valid name for set_material_properties / create_asset. Returns [{ name, assetPath|null, isBuiltin, isSupported }].",
+-            Tags = new[] { "materials/shaders" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "materials/shaders" })]
+         public static List<ShaderInfo> ListShaders(
+             [CliArg("filter", "Case-insensitive substring matched against the shader name (e.g. \"URP\", \"Lit\").")] string filter = null,
+             [CliArg("includeBuiltin", "Include built-in/engine shaders (those with no project asset path). Default true.")] bool includeBuiltin = true,
+@@ -98,7 +98,7 @@ namespace Unity.Pipeline.Editor.Commands.Materials
+
+         [CliCommand("get_shader_properties",
+             "Introspect a shader's declared property list (name, description, type Color|Vector|Float|Range|TexEnv|Int, range, textureDimension, flags). Provide 'shader' (by name) OR 'material' (read the shader off that material).",
+-            Tags = new[] { "materials/shaders" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "materials/shaders" })]
+         public static ShaderPropertiesResult GetShaderProperties(
+             [CliArg("shader", "Shader name (e.g. \"Universal Render Pipeline/Lit\"). Provide this OR 'material'.")] string shader = null,
+             [CliArg("material", "Reference to a material to read the shader from instead of naming it. Provide this OR 'shader'.")] ObjectRef material = null)
+diff --git a/com.unity.pipeline/Editor/Commands/MenuItemCommand.cs b/com.unity.pipeline/Editor/Commands/MenuItemCommand.cs
+index 472a9e8..8c3ef9f 100644
+--- a/com.unity.pipeline/Editor/Commands/MenuItemCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/MenuItemCommand.cs
+@@ -42,7 +42,7 @@ namespace Unity.Pipeline.Editor.Commands
+ #endif
+     static class MenuItemCommand
+     {
+-        [CliCommand("menu", "Execute an Editor menu item by path, or list available items when no path is given", MainThreadRequired = true, Tags = new[] { "editor" })]
++        [CliCommand("menu", "Execute an Editor menu item by path, or list available items when no path is given", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "editor" })]
+         public static MenuResponse ExecuteMenu(
+             [CliArg("path", "Menu item path to execute, e.g. \"Assets/Reimport All\". Omit to list available menu items.")] string path = "")
+         {
+diff --git a/com.unity.pipeline/Editor/Commands/Navigation/NavigationCommands.cs b/com.unity.pipeline/Editor/Commands/Navigation/NavigationCommands.cs
+index 383fb98..c1a0312 100644
+--- a/com.unity.pipeline/Editor/Commands/Navigation/NavigationCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Navigation/NavigationCommands.cs
+@@ -23,7 +23,7 @@ namespace Unity.Pipeline.Editor.Commands.Navigation
+     {
+         private const int MaxSearchResults = 200;
+
+-        [CliCommand("get_selection", "Read the current Editor selection as structured object identities.", Tags = new[] { "navigation" })]
++        [CliCommand("get_selection", "Read the current Editor selection as structured object identities.", Effect = CommandEffect.ReadOnly, Tags = new[] { "navigation" })]
+         public static SelectionResult GetSelection()
+         {
+             return DescribeSelection(null);
+@@ -38,7 +38,7 @@ namespace Unity.Pipeline.Editor.Commands.Navigation
+         /// each through <see cref="ObjectResolver.TryResolve"/> for the full handle surface.
+         /// </para>
+         /// </summary>
+-        [CliCommand("set_selection", "Set the Editor selection to the given assets/scene objects.", Tags = new[] { "navigation" })]
++        [CliCommand("set_selection", "Set the Editor selection to the given assets/scene objects.", Effect = CommandEffect.Stateful, Tags = new[] { "navigation" })]
+         public static SelectionResult SetSelection(
+             [CliArg("instance_ids", "Scene/loaded object instance IDs to select.")] ObjectId[] instanceIds = null,
+             [CliArg("paths", "Asset paths to select (e.g. Assets/Foo.prefab).")] string[] paths = null)
+@@ -89,7 +89,7 @@ namespace Unity.Pipeline.Editor.Commands.Navigation
+             return DescribeSelection(unresolved.ToArray());
+         }
+
+-        [CliCommand("search", "Run a Unity Search query and return structured results.", Tags = new[] { "navigation" })]
++        [CliCommand("search", "Run a Unity Search query and return structured results.", Effect = CommandEffect.ReadOnly, Tags = new[] { "navigation" })]
+         public static SearchResult Search(
+             [CliArg("query", "Unity Search query string, e.g. 't:Material', 'p: my asset', 'h: Main Camera'.", Required = true)] string query,
+             [CliArg("limit", "Max results to return (capped 200).")] int limit = 50)
+diff --git a/com.unity.pipeline/Editor/Commands/Observability/ConsoleCommands.cs b/com.unity.pipeline/Editor/Commands/Observability/ConsoleCommands.cs
+index 3616c1e..b6a8f2b 100644
+--- a/com.unity.pipeline/Editor/Commands/Observability/ConsoleCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Observability/ConsoleCommands.cs
+@@ -15,7 +15,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+     /// </summary>
+     static class ConsoleCommands
+     {
+-        [CliCommand("get_console_logs", "Read recently captured Editor console logs (structured).", Tags = new[] { "observability/console" })]
++        [CliCommand("get_console_logs", "Read recently captured Editor console logs (structured).", Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/console" })]
+         public static object GetConsoleLogs(
+             [CliArg("severity", "Filter: all | log | warning | error. 'all' = every entry; 'log' = Log only; 'warning' = Warning only; 'error' = Error/Exception/Assert only.")] string severity = "all",
+             [CliArg("limit", "Max entries to return (most-recent first), capped at 1000.")] int limit = 100)
+@@ -44,7 +44,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+             };
+         }
+
+-        [CliCommand("clear_console", "Clear the captured log buffer and the Unity Editor console.", Tags = new[] { "observability/console" })]
++        [CliCommand("clear_console", "Clear the captured log buffer and the Unity Editor console.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/console" })]
+         public static object ClearConsole()
+         {
+             ConsoleLogBuffer.Clear();
+diff --git a/com.unity.pipeline/Editor/Commands/Observability/PerformanceCommands.cs b/com.unity.pipeline/Editor/Commands/Observability/PerformanceCommands.cs
+index aa4c2fe..e9be13d 100644
+--- a/com.unity.pipeline/Editor/Commands/Observability/PerformanceCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Observability/PerformanceCommands.cs
+@@ -120,7 +120,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+     /// </summary>
+     static class PerformanceCommands
+     {
+-        [CliCommand("get_performance_stats", "Read render, memory, and frame-timing stats (structured, read-only).", Tags = new[] { "observability/performance" })]
++        [CliCommand("get_performance_stats", "Read render, memory, and frame-timing stats (structured, read-only).", Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/performance" })]
+         public static PerformanceStats GetPerformanceStats()
+         {
+             return new PerformanceStats
+@@ -297,7 +297,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+                 EnsureResident(GetSession(sessionId), confirm);
+         }
+
+-        [CliCommand("profiler_targets", "List local Editor and discovered Unity Profiler targets.", Tags = new[] { "observability/profiling" })]
++        [CliCommand("profiler_targets", "List local Editor and discovered Unity Profiler targets.", Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/profiling" })]
+         public static object Targets()
+         {
+             var current = ProfilerDriver.connectedProfiler;
+@@ -311,7 +311,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+             };
+         }
+
+-        [CliCommand("profiler_record", "Record Editor or selected development Player frames to a local .data file. Poll profiler_record_status.", Tags = new[] { "observability/profiling" })]
++        [CliCommand("profiler_record", "Record Editor or selected development Player frames to a local .data file. Poll profiler_record_status.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
+         public static object Record(
+             [CliArg("file", "File name ending in .data under Library/Pipeline/Profiles.", Required = true)] string file,
+             [CliArg("frames", "Number of frames to record, 3 through 200.")] int frames = 30,
+@@ -373,7 +373,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+             }
+         }
+
+-        [CliCommand("profiler_record_status", "Read the current recording status or completed .data path.", MainThreadRequired = false, Tags = new[] { "observability/profiling" })]
++        [CliCommand("profiler_record_status", "Read the current recording status or completed .data path.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/profiling" })]
+         public static object RecordStatus() => System.Threading.Volatile.Read(ref s_RecordResult);
+
+         [CliCommand("profiler_record_stop", "Stop an active Pipeline recording and save the frames captured so far.", Effect = CommandEffect.Stateful, Tags = new[] { "observability/profiling" })]
+@@ -393,7 +393,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+             return SaveRecording(recording);
+         }
+
+-        [CliCommand("profiler_cancel", "Cancel a Pipeline recording and restore the previous Profiler settings.", Tags = new[] { "observability/profiling" })]
++        [CliCommand("profiler_cancel", "Cancel a Pipeline recording and restore the previous Profiler settings.", Effect = CommandEffect.Stateful, Tags = new[] { "observability/profiling" })]
+         public static object CancelRecord()
+         {
+             if (s_Recording != null)
+@@ -499,7 +499,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+             ProfilerDriver.enabled = recording.WasEnabled;
+         }
+
+-        [CliCommand("profiler_analyze", "Read frame timings, GC allocation and marker hot spots from a saved .data capture.", Tags = new[] { "observability/profiling" })]
++        [CliCommand("profiler_analyze", "Read frame timings, GC allocation and marker hot spots from a saved .data capture.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
+         public static object Analyze(
+             [CliArg("file", "Saved .data file under Library/Pipeline/Profiles.", Required = true)] string file,
+             [CliArg("first_frame", "Optional first frame index.")] int? firstFrame = null,
+@@ -1413,7 +1413,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+             public double SelfMs;
+         }
+
+-        [CliCommand("memory_snapshot", "Take a .snap memory snapshot of the Editor process. Poll memory_snapshot_status.", Tags = new[] { "observability/profiling" })]
++        [CliCommand("memory_snapshot", "Take a .snap memory snapshot of the Editor process. Poll memory_snapshot_status.", Effect = CommandEffect.Destructive, Tags = new[] { "observability/profiling" })]
+         public static object Snapshot(
+             [CliArg("file", "File name ending in .snap under Library/Pipeline/Profiles.", Required = true)] string file)
+         {
+@@ -1444,7 +1444,7 @@ namespace Unity.Pipeline.Editor.Commands.Observability
+             return s_SnapshotResult;
+         }
+
+-        [CliCommand("memory_snapshot_status", "Read memory snapshot progress or its completed path.", MainThreadRequired = false, Tags = new[] { "observability/profiling" })]
++        [CliCommand("memory_snapshot_status", "Read memory snapshot progress or its completed path.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/profiling" })]
+         public static object SnapshotStatus() => System.Threading.Volatile.Read(ref s_SnapshotResult);
+
+         static void RequireIdle()
+diff --git a/com.unity.pipeline/Editor/Commands/PackageManager/PackageManagerCommand.cs b/com.unity.pipeline/Editor/Commands/PackageManager/PackageManagerCommand.cs
+index 6dc8fb9..5cfa032 100644
+--- a/com.unity.pipeline/Editor/Commands/PackageManager/PackageManagerCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/PackageManager/PackageManagerCommand.cs
+@@ -82,7 +82,7 @@ namespace Unity.Pipeline.Editor.Commands.PackageManager
+             "List packages by scope: installed (default) | available (registry) | all (both). Returns the full " +
+             "result synchronously — available/all block until the registry query completes.",
+             MainThreadRequired = false,
+-            Tags = new[] { "packages" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "packages" })]
+         public static object PackageList(
+             [CliArg("scope", "Which packages to list: installed (default) | available | all.")] string scope = "installed",
+             [CliArg("include_indirect", "Include indirect (transitive) installed dependencies (applies to scope=installed/all).")]
+@@ -208,7 +208,7 @@ namespace Unity.Pipeline.Editor.Commands.PackageManager
+             "Search packages available in the registry. Provide a name (e.g. com.unity.foo) or omit to list all. " +
+             "Returns the full result synchronously (blocks until the registry query completes).",
+             MainThreadRequired = false,
+-            Tags = new[] { "packages" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "packages" })]
+         public static object PackageSearch(
+             [CliArg("query", "Package name to search for. Omit/empty to list all available packages.")] string query = "",
+             [CliArg("offline", "Search the local cache only.")] bool offline = false)
+@@ -251,7 +251,7 @@ namespace Unity.Pipeline.Editor.Commands.PackageManager
+             "in_progress; poll package_status); pass wait=true to block until added. A recompile/domain reload " +
+             "follows — poll recompile_status. Requires confirm=true; use dry_run to preview.",
+             MainThreadRequired = false,
+-            Tags = new[] { "packages" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "packages" })]
+         public static object PackageAdd(
+             [CliArg("identifier", "Package to add: 'com.unity.foo@1.2.3', a git URL, or 'file:../Path'.", Required = true)] string identifier = "",
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+@@ -285,7 +285,7 @@ namespace Unity.Pipeline.Editor.Commands.PackageManager
+             "wait=true to block until removed. A recompile/domain reload follows — poll recompile_status. " +
+             "Requires confirm=true; use dry_run to preview.",
+             MainThreadRequired = false,
+-            Tags = new[] { "packages" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "packages" })]
+         public static object PackageRemove(
+             [CliArg("name", "Package name to remove (e.g. com.unity.foo).", Required = true)] string name = "",
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+@@ -316,7 +316,7 @@ namespace Unity.Pipeline.Editor.Commands.PackageManager
+             "Resolve/refresh packages from the manifest (re-fetch and re-link). May trigger a recompile/domain " +
+             "reload — poll recompile_status. Its outcome is recorded for package_status.",
+             MainThreadRequired = true,
+-            Tags = new[] { "packages" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "packages" })]
+         public static object PackageResolve()
+         {
+             WriteStatus(new PackageStatus
+@@ -369,7 +369,7 @@ namespace Unity.Pipeline.Editor.Commands.PackageManager
+             "Status of the last async package operation (add/remove/resolve): idle | in_progress | completed | " +
+             "failed, with the added package, manifest, and any error.",
+             MainThreadRequired = false,
+-            Tags = new[] { "packages" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "packages" })]
+         public static string GetPackageStatus()
+         {
+             if (File.Exists(StatusFile))
+diff --git a/com.unity.pipeline/Editor/Commands/PlayModeCommands.cs b/com.unity.pipeline/Editor/Commands/PlayModeCommands.cs
+index 6647829..53ef064 100644
+--- a/com.unity.pipeline/Editor/Commands/PlayModeCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/PlayModeCommands.cs
+@@ -28,7 +28,7 @@ namespace Unity.Pipeline.Editor.Commands
+                 EditorApplication.update += MaintainBackground;
+         }
+
+-        [CliCommand("editor_play", "Enter Unity Editor play mode", Tags = new[] { "editor/playmode" })]
++        [CliCommand("editor_play", "Enter Unity Editor play mode", Effect = CommandEffect.Stateful, Tags = new[] { "editor/playmode" })]
+         public static string EnterPlayMode(
+             [CliArg("run_in_background", "Keep the game running while the Editor is unfocused for this Play Mode session.", DefaultValue = true)] bool runInBackground = true)
+         {
+@@ -86,7 +86,7 @@ namespace Unity.Pipeline.Editor.Commands
+             SessionState.EraseBool(OriginalBackground);
+         }
+
+-        [CliCommand("editor_stop", "Exit Unity Editor play mode", Tags = new[] { "editor/playmode" })]
++        [CliCommand("editor_stop", "Exit Unity Editor play mode", Effect = CommandEffect.Destructive, Tags = new[] { "editor/playmode" })]
+         public static string ExitPlayMode()
+         {
+             if (!EditorApplication.isPlaying)
+@@ -99,7 +99,7 @@ namespace Unity.Pipeline.Editor.Commands
+             return "Exited play mode";
+         }
+
+-        [CliCommand("editor_pause", "Toggle pause state of Unity Editor play mode", Tags = new[] { "editor/playmode" })]
++        [CliCommand("editor_pause", "Toggle pause state of Unity Editor play mode", Effect = CommandEffect.Stateful, Tags = new[] { "editor/playmode" })]
+         public static string PausePlayMode()
+         {
+             if (!EditorApplication.isPlaying)
+diff --git a/com.unity.pipeline/Editor/Commands/Prefabs/PrefabCommands.cs b/com.unity.pipeline/Editor/Commands/Prefabs/PrefabCommands.cs
+index f8897b0..c2a59c4 100644
+--- a/com.unity.pipeline/Editor/Commands/Prefabs/PrefabCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Prefabs/PrefabCommands.cs
+@@ -42,7 +42,7 @@ namespace Unity.Pipeline.Editor.Commands.Prefabs
+         /// a connected instance of the new prefab (interactionMode: AutomatedAction). Refuses to
+         /// overwrite an existing prefab asset unless <paramref name="confirm"/> is true.
+         /// </summary>
+-        [CliCommand("create_prefab", "Save a GameObject as a prefab asset at a project path; the source becomes a connected instance.", Tags = new[] { "prefabs" })]
++        [CliCommand("create_prefab", "Save a GameObject as a prefab asset at a project path; the source becomes a connected instance.", Effect = CommandEffect.Destructive, Tags = new[] { "prefabs" })]
+         public static AuthoringResult CreatePrefab(
+             [CliArg("source", "Reference to the source GameObject to save as a prefab (globalId/path/guid/instanceId/hierarchyPath).", Required = true)] ObjectRef source,
+             [CliArg("path", "Prefab asset path relative to the authoring root (the Assets/ prefix is optional and the .prefab extension is added if missing). e.g. Prefabs/Enemy or Prefabs/Enemy.prefab", Required = true)] string path,
+@@ -79,7 +79,7 @@ namespace Unity.Pipeline.Editor.Commands.Prefabs
+         /// Instantiate a prefab asset into the active (or specified) loaded scene and return the
+         /// scene instance's identity.
+         /// </summary>
+-        [CliCommand("instantiate_prefab", "Instantiate a prefab asset into a loaded scene and return the created instance.", Tags = new[] { "prefabs" })]
++        [CliCommand("instantiate_prefab", "Instantiate a prefab asset into a loaded scene and return the created instance.", Effect = CommandEffect.Stateful, Tags = new[] { "prefabs" })]
+         public static AuthoringResult InstantiatePrefab(
+             [CliArg("prefab", "Reference to the prefab asset to instantiate (path/guid/globalId).", Required = true)] ObjectRef prefab,
+             [CliArg("scene_path", "Optional path of a loaded scene to instantiate into; defaults to the active scene.")] string scenePath = null,
+@@ -117,7 +117,7 @@ namespace Unity.Pipeline.Editor.Commands.Prefabs
+         /// asset (which becomes a variant because its root is a base-prefab instance), then removing
+         /// the temporary scene instance.
+         /// </summary>
+-        [CliCommand("create_prefab_variant", "Create a prefab variant asset that inherits from a base prefab.", Tags = new[] { "prefabs" })]
++        [CliCommand("create_prefab_variant", "Create a prefab variant asset that inherits from a base prefab.", Effect = CommandEffect.Destructive, Tags = new[] { "prefabs" })]
+         public static AuthoringResult CreatePrefabVariant(
+             [CliArg("base", "Reference to the base prefab asset (path/guid/globalId).", Required = true)] ObjectRef basePrefab,
+             [CliArg("path", "Variant prefab asset path relative to the authoring root (.prefab added if missing).", Required = true)] string path,
+@@ -165,7 +165,7 @@ namespace Unity.Pipeline.Editor.Commands.Prefabs
+         /// Apply a prefab instance's overrides back to its source prefab asset. By default applies
+         /// the whole instance; the asset is updated on disk.
+         /// </summary>
+-        [CliCommand("apply_prefab_overrides", "Apply a prefab instance's overrides back to its source prefab asset.", Tags = new[] { "prefabs" })]
++        [CliCommand("apply_prefab_overrides", "Apply a prefab instance's overrides back to its source prefab asset.", Effect = CommandEffect.Destructive, Tags = new[] { "prefabs" })]
+         public static AuthoringResult ApplyPrefabOverrides(
+             [CliArg("instance", "Reference to a prefab instance GameObject in a scene (instanceId/hierarchyPath/globalId).", Required = true)] ObjectRef instance,
+             [CliArg("confirm", "Reserved for parity; applying instance overrides is a single undoable Editor action, so it is not required.")] bool confirm = false)
+@@ -199,7 +199,7 @@ namespace Unity.Pipeline.Editor.Commands.Prefabs
+         /// <summary>
+         /// Revert a prefab instance's overrides, restoring it to match its source prefab asset.
+         /// </summary>
+-        [CliCommand("revert_prefab_overrides", "Revert a prefab instance's overrides so it matches its source prefab asset.", Tags = new[] { "prefabs" })]
++        [CliCommand("revert_prefab_overrides", "Revert a prefab instance's overrides so it matches its source prefab asset.", Effect = CommandEffect.Destructive, Tags = new[] { "prefabs" })]
+         public static AuthoringResult RevertPrefabOverrides(
+             [CliArg("instance", "Reference to a prefab instance GameObject in a scene (instanceId/hierarchyPath/globalId).", Required = true)] ObjectRef instance,
+             [CliArg("confirm", "Reserved for parity; reverting instance overrides is a single undoable Editor action, so it is not required.")] bool confirm = false)
+@@ -226,7 +226,7 @@ namespace Unity.Pipeline.Editor.Commands.Prefabs
+         /// <see cref="PrefabUnpackMode.OutermostRoot"/> (one level) and
+         /// <see cref="PrefabUnpackMode.Completely"/> (all nested levels).
+         /// </summary>
+-        [CliCommand("unpack_prefab", "Unpack a prefab instance into plain GameObjects (outermost level or completely).", Tags = new[] { "prefabs" })]
++        [CliCommand("unpack_prefab", "Unpack a prefab instance into plain GameObjects (outermost level or completely).", Effect = CommandEffect.Destructive, Tags = new[] { "prefabs" })]
+         public static AuthoringResult UnpackPrefab(
+             [CliArg("instance", "Reference to a prefab instance GameObject in a scene (instanceId/hierarchyPath/globalId).", Required = true)] ObjectRef instance,
+             [CliArg("completely", "If true, unpack all nested prefab levels (Completely); if false, only the outermost level (OutermostRoot).", DefaultValue = false)] bool completely = false,
+@@ -262,7 +262,7 @@ namespace Unity.Pipeline.Editor.Commands.Prefabs
+         /// A no-op call (no edit args) simply round-trips the asset through the stage, which is a useful
+         /// integrity check that the open/edit/close cycle does not corrupt the asset.
+         /// </summary>
+-        [CliCommand("save_prefab_contents", "Open a prefab asset in an isolated prefab stage, apply a declarative edit, and save it back (nested-prefab safe).", Tags = new[] { "prefabs" })]
++        [CliCommand("save_prefab_contents", "Open a prefab asset in an isolated prefab stage, apply a declarative edit, and save it back (nested-prefab safe).", Effect = CommandEffect.Destructive, Tags = new[] { "prefabs" })]
+         public static AuthoringResult SavePrefabContents(
+             [CliArg("prefab", "Reference to the prefab asset to edit (path/guid/globalId).", Required = true)] ObjectRef prefab,
+             [CliArg("rename_child", "Optional child name (relative path under the root, e.g. 'Body/Head') to rename.")] string renameChild = null,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectAudit/ProjectAuditCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectAudit/ProjectAuditCommands.cs
+index 933f533..5a0e498 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectAudit/ProjectAuditCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectAudit/ProjectAuditCommands.cs
+@@ -70,7 +70,7 @@ namespace Unity.Pipeline.Editor.Commands.ProjectAudit
+             EditorApplication.update += OnUpdate;
+         }
+
+-        [CliCommand("audit", "Run a Project Auditor static-analysis scan. Returns immediately; poll audit_status until status is 'completed', then read the CSV.", MainThreadRequired = false, Tags = new[] { "observability/audit" })]
++        [CliCommand("audit", "Run a Project Auditor static-analysis scan. Returns immediately; poll audit_status until status is 'completed', then read the CSV.", MainThreadRequired = false, Effect = CommandEffect.Destructive, Tags = new[] { "observability/audit" })]
+         public static object Audit(
+             [CliArg("categories", "Comma-separated issue categories to scan (e.g. Code,ProjectSetting,Texture). Default: all categories.")] string categories = "",
+             [CliArg("output", "CSV output path (absolute or relative to the project root). Defaults to Temp/pipeline-audit/<scanId>.csv.")] string output = "")
+@@ -103,7 +103,7 @@ namespace Unity.Pipeline.Editor.Commands.ProjectAudit
+             return new { status = "scanning", scanId = s_ScanId, csvPath = s_CsvPath };
+         }
+
+-        [CliCommand("audit_status", "Get the status of the last audit: idle | scanning | completed | failed | interrupted | unavailable.", MainThreadRequired = false, Tags = new[] { "observability/audit" })]
++        [CliCommand("audit_status", "Get the status of the last audit: idle | scanning | completed | failed | interrupted | unavailable.", MainThreadRequired = false, Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/audit" })]
+         public static string AuditStatus()
+         {
+             if (!TryResolve(out _, out var error))
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/AudioSettingsCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/AudioSettingsCommands.cs
+index c0b0177..a8e234c 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/AudioSettingsCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/AudioSettingsCommands.cs
+@@ -20,10 +20,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+         const string RolloffProp = "Rolloff Scale";
+         const string DopplerProp = "Doppler Factor";
+
+-        [CliCommand("get_audio_settings", "Read project Audio settings (volume, rolloff scale, doppler factor).", MainThreadRequired = true, Tags = new[] { "settings/audio" })]
++        [CliCommand("get_audio_settings", "Read project Audio settings (volume, rolloff scale, doppler factor).", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/audio" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_audio_settings", "Change project Audio settings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Tags = new[] { "settings/audio" })]
++        [CliCommand("set_audio_settings", "Change project Audio settings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/audio" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] AudioSettingsInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/GraphicsSettingsCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/GraphicsSettingsCommands.cs
+index a5c1ed9..5898161 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/GraphicsSettingsCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/GraphicsSettingsCommands.cs
+@@ -15,10 +15,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+     {
+         const string Group = "graphics";
+
+-        [CliCommand("get_graphics_settings", "Read GraphicsSettings (default render pipeline).", MainThreadRequired = true, Tags = new[] { "settings/graphics" })]
++        [CliCommand("get_graphics_settings", "Read GraphicsSettings (default render pipeline).", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/graphics" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_graphics_settings", "Set the default render pipeline asset. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Tags = new[] { "settings/graphics" })]
++        [CliCommand("set_graphics_settings", "Set the default render pipeline asset. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/graphics" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] GraphicsSettingsInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/InputSettingsCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/InputSettingsCommands.cs
+index 56d2209..5b2571f 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/InputSettingsCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/InputSettingsCommands.cs
+@@ -20,10 +20,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+         const string Group = "input";
+         const string AssetPath = "ProjectSettings/InputManager.asset";
+
+-        [CliCommand("get_input_settings", "Read the legacy Input Manager axes (names and count).", MainThreadRequired = true, Tags = new[] { "settings/input" })]
++        [CliCommand("get_input_settings", "Read the legacy Input Manager axes (names and count).", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/input" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_input_settings", "Tune a legacy Input Manager axis (sensitivity/gravity/dead) by name. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Tags = new[] { "settings/input" })]
++        [CliCommand("set_input_settings", "Tune a legacy Input Manager axis (sensitivity/gravity/dead) by name. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/input" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Axis change. 'axis' selects the axis by name; omitted numeric fields are left unchanged.")] InputAxisInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/PhysicsSettingsCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/PhysicsSettingsCommands.cs
+index b0a89c1..1060544 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/PhysicsSettingsCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/PhysicsSettingsCommands.cs
+@@ -13,10 +13,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+     {
+         const string Group = "physics";
+
+-        [CliCommand("get_physics_settings", "Read Physics settings (gravity, solver iterations, bounce threshold).", MainThreadRequired = true, Tags = new[] { "settings/physics" })]
++        [CliCommand("get_physics_settings", "Read Physics settings (gravity, solver iterations, bounce threshold).", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/physics" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_physics_settings", "Change Physics settings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Tags = new[] { "settings/physics" })]
++        [CliCommand("set_physics_settings", "Change Physics settings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/physics" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] PhysicsSettingsInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/PlayerSettingsCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/PlayerSettingsCommands.cs
+index efb0191..3ea6adf 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/PlayerSettingsCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/PlayerSettingsCommands.cs
+@@ -18,10 +18,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+     {
+         const string Group = "player";
+
+-        [CliCommand("get_player_settings", "Read PlayerSettings (company/product/version, scripting backend, API level).", MainThreadRequired = true, Tags = new[] { "settings/player" })]
++        [CliCommand("get_player_settings", "Read PlayerSettings (company/product/version, scripting backend, API level).", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/player" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_player_settings", "Change PlayerSettings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z. Scripting backend / API level changes trigger a domain reload.", MainThreadRequired = true, Tags = new[] { "settings/player" })]
++        [CliCommand("set_player_settings", "Change PlayerSettings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z. Scripting backend / API level changes trigger a domain reload.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/player" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] PlayerSettingsInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/QualitySettingsCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/QualitySettingsCommands.cs
+index 6cbeebc..30f96be 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/QualitySettingsCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/QualitySettingsCommands.cs
+@@ -14,10 +14,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+     {
+         const string Group = "quality";
+
+-        [CliCommand("get_quality_settings", "Read QualitySettings (current level, level names, vSync, anti-aliasing).", MainThreadRequired = true, Tags = new[] { "settings/quality" })]
++        [CliCommand("get_quality_settings", "Read QualitySettings (current level, level names, vSync, anti-aliasing).", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/quality" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_quality_settings", "Change QualitySettings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Tags = new[] { "settings/quality" })]
++        [CliCommand("set_quality_settings", "Change QualitySettings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/quality" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] QualitySettingsInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/RuntimePipelineSettingsCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/RuntimePipelineSettingsCommands.cs
+index 62b7b54..f52d58c 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/RuntimePipelineSettingsCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/RuntimePipelineSettingsCommands.cs
+@@ -26,10 +26,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+         const int MinRequestTimeoutMs = 1000, MaxRequestTimeoutMs = 60000;
+         const int MinMaxWorkItemsPerFrame = 1, MaxMaxWorkItemsPerFrame = 50;
+
+-        [CliCommand("get_runtime_pipeline_settings", "Read Pipeline Runtime settings (enableInBuilds, port, requestTimeoutMs, enableAuditLogging, autoStart, maxWorkItemsPerFrame). Reports the settings in effect, falling back to built-in defaults when none have been authored; never creates the settings file.", MainThreadRequired = true, Tags = new[] { "settings/runtime_pipeline" })]
++        [CliCommand("get_runtime_pipeline_settings", "Read Pipeline Runtime settings (enableInBuilds, port, requestTimeoutMs, enableAuditLogging, autoStart, maxWorkItemsPerFrame). Reports the settings in effect, falling back to built-in defaults when none have been authored; never creates the settings file.", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/runtime_pipeline" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_runtime_pipeline_settings", "Change Pipeline Runtime settings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z. Refused while in Play Mode: the running driver already loaded its own settings, so a change would silently not apply until the next Play session or build. port, requestTimeoutMs, and maxWorkItemsPerFrame are rejected outright if outside the same bounds the Project Settings page enforces.", MainThreadRequired = true, Tags = new[] { "settings/runtime_pipeline" })]
++        [CliCommand("set_runtime_pipeline_settings", "Change Pipeline Runtime settings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z. Refused while in Play Mode: the running driver already loaded its own settings, so a change would silently not apply until the next Play session or build. port, requestTimeoutMs, and maxWorkItemsPerFrame are rejected outright if outside the same bounds the Project Settings page enforces.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/runtime_pipeline" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] RuntimePipelineSettingsInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/TagsLayersCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/TagsLayersCommands.cs
+index 7226fa7..1a89466 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/TagsLayersCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/TagsLayersCommands.cs
+@@ -17,10 +17,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+         const int FirstUserLayer = 8;
+         const int LastUserLayer = 31;
+
+-        [CliCommand("get_tags_layers", "Read the project's tags and (named) layers.", MainThreadRequired = true, Tags = new[] { "settings/tags_layers" })]
++        [CliCommand("get_tags_layers", "Read the project's tags and (named) layers.", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/tags_layers" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_tags_layers", "Add/remove tags and assign user layer names (index 8-31). Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Tags = new[] { "settings/tags_layers" })]
++        [CliCommand("set_tags_layers", "Add/remove tags and assign user layer names (index 8-31). Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/tags_layers" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Tag/layer changes to make.")] TagsLayersInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/ProjectSettings/TimeSettingsCommands.cs b/com.unity.pipeline/Editor/Commands/ProjectSettings/TimeSettingsCommands.cs
+index 076f806..58f56e8 100644
+--- a/com.unity.pipeline/Editor/Commands/ProjectSettings/TimeSettingsCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/ProjectSettings/TimeSettingsCommands.cs
+@@ -13,10 +13,10 @@ namespace Unity.Pipeline.Editor.Commands.ProjectSettings
+     {
+         const string Group = "time";
+
+-        [CliCommand("get_time_settings", "Read Time settings (fixedDeltaTime, maximumDeltaTime, timeScale).", MainThreadRequired = true, Tags = new[] { "settings/time" })]
++        [CliCommand("get_time_settings", "Read Time settings (fixedDeltaTime, maximumDeltaTime, timeScale).", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "settings/time" })]
+         public static ProjectSettingsResponse Get() => ProjectSettingsCommand.Get(Group, Read);
+
+-        [CliCommand("set_time_settings", "Change Time settings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Tags = new[] { "settings/time" })]
++        [CliCommand("set_time_settings", "Change Time settings. Requires confirm=true; use dry_run to preview. Not undoable via Ctrl+Z.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "settings/time" })]
+         public static ProjectSettingsResponse Set(
+             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] TimeSettingsInput settings = null,
+             [CliArg("confirm", "Apply the change. Without it the call is refused.")] bool confirm = false,
+diff --git a/com.unity.pipeline/Editor/Commands/PushReloadCommand.cs b/com.unity.pipeline/Editor/Commands/PushReloadCommand.cs
+index 88c4482..559026c 100644
+--- a/com.unity.pipeline/Editor/Commands/PushReloadCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/PushReloadCommand.cs
+@@ -46,7 +46,7 @@ namespace Unity.Pipeline.Editor.Commands
+
+         [CliCommand("reload_file_player_interpreter",
+             "Compile a file's (or folder's) [HotReload] method(s) and push the IL to a connected player (IL2CPP-safe) over PlayerConnection. Folders are walked recursively and pushed once.",
+-            MainThreadRequired = true, Tags = new[] { "scripts/hotreload" })]
++            MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/hotreload" })]
+         public static object PushReload(
+             [CliArg("filename", "Source .cs file or a folder containing [HotReload] methods (e.g. Assets/pong.cs or Assets/Scripts)", Required = true)] string filename,
+             [CliArg("player", "Target connected player id; -1 = broadcast to all connected players")] int player = -1)
+diff --git a/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs b/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
+index caa39e8..bc07764 100644
+--- a/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
+@@ -37,7 +37,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+
+         #region Create / Open / Save
+
+-        [CliCommand("create_scene", "Create a new scene and save it to the given path under the authoring root.", Tags = new[] { "scenes" })]
++        [CliCommand("create_scene", "Create a new scene and save it to the given path under the authoring root.", Effect = CommandEffect.Destructive, Tags = new[] { "scenes" })]
+         public static AuthoringResult CreateScene(
+             [CliArg("path", "Scene path relative to the authoring root (default Assets/); the Assets/ prefix and the .unity extension are optional. e.g. Scenes/Level1", Required = true)] string path,
+             [CliArg("additive", "Open the new scene additively alongside currently open scenes instead of replacing them.", DefaultValue = false)] bool additive = false,
+@@ -72,7 +72,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+             return DescribeSceneAsset(normalized);
+         }
+
+-        [CliCommand("open_scene", "Open an existing scene from the given path.", Tags = new[] { "scenes" })]
++        [CliCommand("open_scene", "Open an existing scene from the given path.", Effect = CommandEffect.Destructive, Tags = new[] { "scenes" })]
+         public static AuthoringResult OpenScene(
+             [CliArg("path", "Scene path relative to the authoring root (default Assets/); the Assets/ prefix and the .unity extension are optional.", Required = true)] string path,
+             [CliArg("additive", "Open additively alongside currently open scenes instead of replacing them.", DefaultValue = false)] bool additive = false,
+@@ -95,7 +95,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+             return DescribeSceneAsset(normalized);
+         }
+
+-        [CliCommand("save_scene", "Save an open scene. Saves the active scene when no path is given.", Tags = new[] { "scenes" })]
++        [CliCommand("save_scene", "Save an open scene. Saves the active scene when no path is given.", Effect = CommandEffect.Destructive, Tags = new[] { "scenes" })]
+         public static AuthoringResult SaveScene(
+             [CliArg("path", "Path of the open scene to save (authoring-root relative; Assets/ prefix and .unity optional). Omit to save the active scene.")] string path = null)
+         {
+@@ -126,7 +126,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+             return DescribeSceneAsset(scene.path);
+         }
+
+-        [CliCommand("save_all", "Save all open scenes that have unsaved changes.", Tags = new[] { "scenes" })]
++        [CliCommand("save_all", "Save all open scenes that have unsaved changes.", Effect = CommandEffect.Destructive, Tags = new[] { "scenes" })]
+         public static object SaveAll()
+         {
+             GuardNotPlaying("save_all");
+@@ -156,7 +156,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+
+         #region Inspect / Active
+
+-        [CliCommand("list_open_scenes", "List all currently open scenes with their load/active/dirty state.", Tags = new[] { "scenes" })]
++        [CliCommand("list_open_scenes", "List all currently open scenes with their load/active/dirty state.", Effect = CommandEffect.ReadOnly, Tags = new[] { "scenes" })]
+         public static object ListOpenScenes()
+         {
+             // Read-only; safe in play mode, so no guard here.
+@@ -176,7 +176,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+             return new { count = scenes.Count, scenes };
+         }
+
+-        [CliCommand("set_active_scene", "Set which open scene is the active scene (new objects are created in the active scene).", Tags = new[] { "scenes" })]
++        [CliCommand("set_active_scene", "Set which open scene is the active scene (new objects are created in the active scene).", Effect = CommandEffect.Stateful, Tags = new[] { "scenes" })]
+         public static AuthoringResult SetActiveScene(
+             [CliArg("path", "Path of an already-open scene to make active (authoring-root relative; Assets/ prefix and .unity optional).", Required = true)] string path)
+         {
+@@ -193,7 +193,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+             return DescribeSceneAsset(scene.path);
+         }
+
+-        [CliCommand("get_scene_hierarchy", "Return the GameObject tree of an open scene (or the active scene). Each node carries instanceId + hierarchyPath usable by GameObject commands.", Tags = new[] { "scenes" })]
++        [CliCommand("get_scene_hierarchy", "Return the GameObject tree of an open scene (or the active scene). Each node carries instanceId + hierarchyPath usable by GameObject commands.", Effect = CommandEffect.ReadOnly, Tags = new[] { "scenes" })]
+         public static SceneHierarchy GetSceneHierarchy(
+             [CliArg("path", "Path of the open scene to snapshot (authoring-root relative; Assets/ prefix and .unity optional). Omit for the active scene.")] string path = null)
+         {
+@@ -227,7 +227,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+
+         #region Build settings
+
+-        [CliCommand("add_scene_to_build", "Add a scene to the Build Settings scene list (idempotent). Optionally enable it.", Tags = new[] { "scenes", "build/settings" })]
++        [CliCommand("add_scene_to_build", "Add a scene to the Build Settings scene list (idempotent). Optionally enable it.", Effect = CommandEffect.Destructive, Tags = new[] { "scenes", "build/settings" })]
+         public static object AddSceneToBuild(
+             [CliArg("path", "Scene path to add (authoring-root relative; Assets/ prefix and .unity optional).", Required = true)] string path,
+             [CliArg("enabled", "Whether the scene is enabled in the build list.", DefaultValue = true)] bool enabled = true)
+@@ -255,7 +255,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+             return new { path = normalized, enabled, buildIndex = SceneUtility.GetBuildIndexByScenePath(normalized), count = scenes.Count };
+         }
+
+-        [CliCommand("remove_scene_from_build", "Remove a scene from the Build Settings scene list (idempotent).", Tags = new[] { "scenes", "build/settings" })]
++        [CliCommand("remove_scene_from_build", "Remove a scene from the Build Settings scene list (idempotent).", Effect = CommandEffect.Destructive, Tags = new[] { "scenes", "build/settings" })]
+         public static object RemoveSceneFromBuild(
+             [CliArg("path", "Scene path to remove (authoring-root relative; Assets/ prefix and .unity optional).", Required = true)] string path,
+             [CliArg("confirm", "Must be true to remove the scene from the build list; without it the command refuses (destructive guard — a stripped-from-build scene silently breaks scene-index-based loads).")] bool confirm = false)
+diff --git a/com.unity.pipeline/Editor/Commands/ScreenshotCommand.cs b/com.unity.pipeline/Editor/Commands/ScreenshotCommand.cs
+index 8be4637..d487a3f 100644
+--- a/com.unity.pipeline/Editor/Commands/ScreenshotCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/ScreenshotCommand.cs
+@@ -25,7 +25,7 @@ namespace Unity.Pipeline.Editor.Commands
+         const int k_DefaultWidth = 1920;
+         const int k_DefaultHeight = 1080;
+
+-        [CliCommand("screenshot", "Capture the Scene or Game view as a PNG and return its file path", MainThreadRequired = true, Tags = new[] { "capture" })]
++        [CliCommand("screenshot", "Capture the Scene or Game view as a PNG and return its file path", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "capture" })]
+         public static ScreenshotResponse CaptureScreenshot(
+             [CliArg("view", "Which view to capture: 'game' (default) or 'scene'")] string view = "game",
+             [CliArg("output", "Output PNG path (absolute, or relative to the project root). Defaults to a timestamped file under <project>/Temp/pipeline-screenshots/.")] string output = "",
+diff --git a/com.unity.pipeline/Editor/Commands/Scripts/AttachScriptCommand.cs b/com.unity.pipeline/Editor/Commands/Scripts/AttachScriptCommand.cs
+index 7980803..7324af2 100644
+--- a/com.unity.pipeline/Editor/Commands/Scripts/AttachScriptCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/Scripts/AttachScriptCommand.cs
+@@ -32,7 +32,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+             "Add a MonoBehaviour to a GameObject by its (compiled) type name OR by its script asset path. " +
+             "Provide exactly one of 'type' or 'script'. " +
+             "If the type isn't compiled yet, returns a recoverable error: recompile, poll recompile_status, then retry.",
+-            Tags = new[] { "scripts" })]
++            Effect = CommandEffect.Stateful, Tags = new[] { "scripts" })]
+         public static AuthoringResult AttachScript(
+             [CliArg("target", "Reference to the GameObject to add the component to (globalId/path/guid/instanceId/hierarchyPath).", Required = true)] ObjectRef target,
+             [CliArg("type", "Component type name to add, e.g. PlayerController or Game.Player.PlayerController. Must already be compiled. Mutually exclusive with 'script'.")] string type = null,
+diff --git a/com.unity.pipeline/Editor/Commands/Scripts/CreateScriptCommand.cs b/com.unity.pipeline/Editor/Commands/Scripts/CreateScriptCommand.cs
+index 9a1c690..3bda144 100644
+--- a/com.unity.pipeline/Editor/Commands/Scripts/CreateScriptCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/Scripts/CreateScriptCommand.cs
+@@ -45,7 +45,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+         [CliCommand("create_script",
+             "Create a new C# script (default base class MonoBehaviour) from a template under the authoring root. " +
+             "NOTE: the type does not exist until a recompile completes — to attach it, call recompile, poll recompile_status, then attach_script.",
+-            Tags = new[] { "scripts" })]
++            Effect = CommandEffect.Destructive, Tags = new[] { "scripts" })]
+         public static AuthoringResult CreateScript(
+             [CliArg("name", "Class/file name without extension, e.g. PlayerController. Must be a valid C# identifier.", Required = true)] string name,
+             [CliArg("path", "Folder (relative to the authoring root; the Assets/ prefix is optional) to write the .cs into. Defaults to the authoring root.")] string path = null,
+diff --git a/com.unity.pipeline/Editor/Commands/Scripts/RunScriptCommand.cs b/com.unity.pipeline/Editor/Commands/Scripts/RunScriptCommand.cs
+index a2bf5d2..0fdf035 100644
+--- a/com.unity.pipeline/Editor/Commands/Scripts/RunScriptCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/Scripts/RunScriptCommand.cs
+@@ -44,7 +44,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+         [CliCommand("run_script",
+             "Compile a project C# file in memory (no domain reload) and execute a named static entry point. " +
+             "The builder-pattern path for bulk construction. Still arbitrary code execution — shares eval's capability gate.",
+-            MainThreadRequired = true, Tags = new[] { "scripts/eval" })]
++            MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/eval" })]
+         public static async Task<RunScriptResponse> RunScript(
+             [CliArg("file", "Path to a .cs file to compile. Relative paths resolve against the PROJECT ROOT (the parent of Assets/), not the process working directory. May live OUTSIDE Assets/ (e.g. AgentScripts/) so writing it never triggers an asset import or domain reload.", Required = true)] string file,
+             [CliArg("entry", "Entry point as Namespace.Type.Method (or Type.Method, or a bare Method name). Default: the single public static method if unambiguous, else a method named Main. Static methods only in v1. Ephemeral mode only (rejected with mode=hotpatch, which never invokes an entry point).")] string entry = null,
+diff --git a/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs b/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
+index a651367..f09cc5e 100644
+--- a/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
+@@ -33,7 +33,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+             "Set a serialized field on a component/asset. Supports primitives, enums, Vector/Color/Rect/Bounds, " +
+             "object references (value = an ObjectRef: asset by guid/fileId/path or scene object by instanceId/hierarchyPath), " +
+             "and array elements via 'name.Array.data[i]' (or 'name.Array.size' to resize).",
+-            Tags = new[] { "scripts", "gameobjects/components" })]
++            Effect = CommandEffect.Stateful, Tags = new[] { "scripts", "gameobjects/components" })]
+         public static AuthoringResult SetSerializedField(
+             [CliArg("target", "Reference to the component or asset to modify (globalId/path/guid/instanceId/hierarchyPath). May be a GameObject when 'component' is given.", Required = true)] ObjectRef target,
+             [CliArg("field", "SerializedProperty path, e.g. 'speed', 'settings.speed', or 'waypoints.Array.data[0]'.", Required = true)] string field,
+@@ -72,7 +72,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+             return result;
+         }
+
+-        [CliCommand("set_prefab_serialized_field", "Edit and save a field on a Prefab component in isolated Prefab contents.", Tags = new[] { "scripts", "prefabs" })]
++        [CliCommand("set_prefab_serialized_field", "Edit and save a field on a Prefab component in isolated Prefab contents.", Effect = CommandEffect.Destructive, Tags = new[] { "scripts", "prefabs" })]
+         public static AuthoringResult SetPrefabSerializedField(
+             [CliArg("target", "Prefab asset path and child, e.g. Assets/UI.prefab:Root/Child.", Required = true)] string target,
+             [CliArg("component", "Component type on the Prefab object.", Required = true)] string component,
+@@ -128,7 +128,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+             "Read serialized fields of a component/asset. Returns each top-level field's name, type and value " +
+             "(object references are returned as re-usable handles). Pass 'field' to read a single SerializedProperty path. " +
+             "Pass format='value' to return just the value(s) — a token-efficient read for scalars.",
+-            Tags = new[] { "scripts", "gameobjects/components" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "scripts", "gameobjects/components" })]
+         public static object GetSerializedFields(
+             [CliArg("target", "Reference to the component or asset to read (globalId/path/guid/instanceId/hierarchyPath). May be a GameObject when 'component' is given.", Required = true)] ObjectRef target,
+             [CliArg("field", "Optional single SerializedProperty path to read (e.g. 'speed' or 'items.Array.data[0]'). Omit to read all top-level fields.")] string field = null,
+diff --git a/com.unity.pipeline/Editor/Commands/TestCommands.cs b/com.unity.pipeline/Editor/Commands/TestCommands.cs
+index f1cf16d..714345e 100644
+--- a/com.unity.pipeline/Editor/Commands/TestCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/TestCommands.cs
+@@ -50,7 +50,7 @@ namespace Unity.Pipeline.Editor.Commands
+         /// List all available tests without executing any of them.
+         /// Enumerates the test tree via TestRunnerApi.RetrieveTestList for the requested mode(s).
+         /// </summary>
+-        [CliCommand("list_tests", "List all available tests (EditMode and/or PlayMode) without running them", MainThreadRequired = true, Tags = new[] { "tests" })]
++        [CliCommand("list_tests", "List all available tests (EditMode and/or PlayMode) without running them", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "tests" })]
+         public static async Task<TestListResponse> ListTests(
+             [CliArg("mode", "Test mode: all, editor, playmode (default: all)")] string mode = "all")
+         {
+diff --git a/com.unity.pipeline/Runtime/Commands/CodeEvalCommand.cs b/com.unity.pipeline/Runtime/Commands/CodeEvalCommand.cs
+index bdb55e5..8e586c6 100644
+--- a/com.unity.pipeline/Runtime/Commands/CodeEvalCommand.cs
++++ b/com.unity.pipeline/Runtime/Commands/CodeEvalCommand.cs
+@@ -13,7 +13,7 @@ namespace Unity.Pipeline.Runtime.Commands
+     {
+         const int MaxTimeoutMs = 86_400_000;
+
+-        [CliCommand("eval", "Compile and evaluate a C# snippet, including await expressions.", MainThreadRequired = true, Tags = new[] { "scripts/eval" })]
++        [CliCommand("eval", "Compile and evaluate a C# snippet, including await expressions.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/eval" })]
+         public static Task<EvalResponse> EvaluateCode(
+             [CliArg("code", "C# code to evaluate", Required = true)] string code,
+             [CliArg("timeout", "Timeout in milliseconds")] int timeout = 5000,
+@@ -24,7 +24,7 @@ namespace Unity.Pipeline.Runtime.Commands
+             return EvaluateSource(code, timeout, "eval", dryRun);
+         }
+
+-        [CliCommand("eval_file", "Evaluate a C# snippet read from an existing .cs file.", MainThreadRequired = true, Tags = new[] { "scripts/eval" })]
++        [CliCommand("eval_file", "Evaluate a C# snippet read from an existing .cs file.", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/eval" })]
+         public static Task<EvalResponse> EvaluateFile(
+             [CliArg("file", "Path to a .cs file to evaluate", Required = true)] string file,
+             [CliArg("timeout", "Timeout in milliseconds")] int timeout = 5000,
+diff --git a/com.unity.pipeline/Runtime/Commands/EvalTelemetryCommand.cs b/com.unity.pipeline/Runtime/Commands/EvalTelemetryCommand.cs
+index 2b96be2..6465f2d 100644
+--- a/com.unity.pipeline/Runtime/Commands/EvalTelemetryCommand.cs
++++ b/com.unity.pipeline/Runtime/Commands/EvalTelemetryCommand.cs
+@@ -21,7 +21,7 @@ namespace Unity.Pipeline.Runtime.Commands
+         [CliCommand("report_evals",
+             "Aggregate local eval-usage telemetry into a ranked report: API fingerprint frequency, one-liner percentage, error rate, and command-coverage suggestions.",
+             MainThreadRequired = false,
+-            Tags = new[] { "observability/eval_usage" })]
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/eval_usage" })]
+         public static EvalUsageReport ReportEvals(
+             [CliArg("top", "Maximum entries in each ranked list (API fingerprints, and uncovered patterns suggested as commands). Accepted range: 0 or greater; negative values fall back to the default (50).")] int top = 50)
+         {
+diff --git a/com.unity.pipeline/Runtime/Commands/HotReloadCommands.cs b/com.unity.pipeline/Runtime/Commands/HotReloadCommands.cs
+index a0b5fb6..47af72c 100644
+--- a/com.unity.pipeline/Runtime/Commands/HotReloadCommands.cs
++++ b/com.unity.pipeline/Runtime/Commands/HotReloadCommands.cs
+@@ -16,7 +16,7 @@ namespace Unity.Pipeline.Runtime.Commands
+     /// </summary>
+     static class HotReloadCommands
+     {
+-        [CliCommand("reload_file_override", "Compile and apply hot reload file changes immediately", MainThreadRequired = true, Tags = new[] { "scripts/hotreload" })]
++        [CliCommand("reload_file_override", "Compile and apply hot reload file changes immediately", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/hotreload" })]
+         internal static HotReloadResponse ReloadFileOverride(
+             [CliArg("filename", "Hot reload source file to compile (e.g. PlayerTweaks.cs)", Required = true)] string filename,
+             [CliArg("timeout", "Compilation timeout in milliseconds")] int timeout = 30000,
+@@ -130,7 +130,7 @@ namespace Unity.Pipeline.Runtime.Commands
+             }
+         }
+
+-        [CliCommand("reload_file", "Compile and apply in-place [HotReload] edits from a source file", MainThreadRequired = true, Tags = new[] { "scripts/hotreload" })]
++        [CliCommand("reload_file", "Compile and apply in-place [HotReload] edits from a source file", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/hotreload" })]
+         public static HotReloadResponse ReloadFile(
+             [CliArg("filename", "Source file containing [HotReload] methods (e.g. Assets/Scripts/Player.cs)", Required = true)] string filename,
+             [CliArg("timeout", "Compilation timeout in milliseconds")] int timeout = 30000,
+@@ -140,7 +140,7 @@ namespace Unity.Pipeline.Runtime.Commands
+             return ReloadFileCore("reload_file", filename, timeout, assemblyDir, pdb, useInterpreter: false);
+         }
+
+-        [CliCommand("reload_file_editor_interpreter", "Compile in-place [HotReload] edits and run them through the IlInterpreter VM in this process instead of Assembly.Load (IL2CPP-safe; only a minimal host API + the target type are available)", MainThreadRequired = true, Tags = new[] { "scripts/hotreload" })]
++        [CliCommand("reload_file_editor_interpreter", "Compile in-place [HotReload] edits and run them through the IlInterpreter VM in this process instead of Assembly.Load (IL2CPP-safe; only a minimal host API + the target type are available)", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/hotreload" })]
+         public static HotReloadResponse ReloadFileEditorInterpreter(
+             [CliArg("filename", "Source file containing [HotReload] methods (e.g. Assets/Scripts/Player.cs)", Required = true)] string filename,
+             [CliArg("timeout", "Compilation timeout in milliseconds")] int timeout = 30000,
+@@ -277,7 +277,7 @@ namespace Unity.Pipeline.Runtime.Commands
+             }
+         }
+
+-        [CliCommand("cleanup_hotreload", "Remove old hot reload DLL versions and clear registry", MainThreadRequired = true, RuntimeOnly = true, Tags = new[] { "scripts/hotreload" })]
++        [CliCommand("cleanup_hotreload", "Remove old hot reload DLL versions and clear registry", MainThreadRequired = true, RuntimeOnly = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/hotreload" })]
+         public static HotReloadResponse CleanupHotReload(
+             [CliArg("assemblyDir", "Directory containing assemblies to cleanup", Required = true)] string assemblyDir,
+             [CliArg("force_domain_reload", "Force Unity domain reload after cleanup")] bool forceDomainReload = true)
+@@ -339,7 +339,7 @@ namespace Unity.Pipeline.Runtime.Commands
+             }
+         }
+
+-        [CliCommand("hotreload_status", "Show current hot reload registry status and statistics", MainThreadRequired = true, RuntimeOnly = true, Tags = new[] { "scripts/hotreload" })]
++        [CliCommand("hotreload_status", "Show current hot reload registry status and statistics", MainThreadRequired = true, RuntimeOnly = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "scripts/hotreload" })]
+         public static HotReloadResponse HotReloadStatus()
+         {
+             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+diff --git a/com.unity.pipeline/Runtime/Commands/RuntimeApplicationCommand.cs b/com.unity.pipeline/Runtime/Commands/RuntimeApplicationCommand.cs
+index 3fc4aeb..159a26c 100644
+--- a/com.unity.pipeline/Runtime/Commands/RuntimeApplicationCommand.cs
++++ b/com.unity.pipeline/Runtime/Commands/RuntimeApplicationCommand.cs
+@@ -9,7 +9,7 @@ namespace Unity.Pipeline.Runtime.Commands
+     /// </summary>
+     static class RuntimeApplicationCommand
+     {
+-        [CliCommand("quit", "Gracefully quit the Unity application", MainThreadRequired = true, RuntimeOnly = true, Tags = new[] { "runtime/application" })]
++        [CliCommand("quit", "Gracefully quit the Unity application", MainThreadRequired = true, RuntimeOnly = true, Effect = CommandEffect.Destructive, Tags = new[] { "runtime/application" })]
+         public static string QuitApplication(
+             [CliArg("exitCode", "Exit code for the application")] int exitCode = 0)
+         {
+@@ -21,7 +21,7 @@ namespace Unity.Pipeline.Runtime.Commands
+             return $"Application quit scheduled with exit code {exitCode}";
+         }
+
+-        [CliCommand("set_target_framerate", "Set the target frame rate for the application", MainThreadRequired = true, RuntimeOnly = true, Tags = new[] { "runtime/application" })]
++        [CliCommand("set_target_framerate", "Set the target frame rate for the application", MainThreadRequired = true, RuntimeOnly = true, Effect = CommandEffect.Stateful, Tags = new[] { "runtime/application" })]
+         public static string SetTargetFrameRate(
+             [CliArg("frameRate", "Target frame rate (-1 for platform default, 0 for unlimited)", Required = true)] int frameRate)
+         {
+@@ -38,7 +38,7 @@ namespace Unity.Pipeline.Runtime.Commands
+             return $"Target frame rate set to {frameRateDescription} (was {previousFrameRate})";
+         }
+
+-        [CliCommand("set_timescale", "Set the time scale for the application", MainThreadRequired = true, RuntimeOnly = true, Tags = new[] { "runtime/application" })]
++        [CliCommand("set_timescale", "Set the time scale for the application", MainThreadRequired = true, RuntimeOnly = true, Effect = CommandEffect.Stateful, Tags = new[] { "runtime/application" })]
+         public static string SetTimeScale(
+             [CliArg("scale", "Time scale multiplier (0.0 to pause, 1.0 for normal speed)", Required = true)] float scale)
+         {
+diff --git a/com.unity.pipeline/Runtime/Commands/RuntimeLogCommand.cs b/com.unity.pipeline/Runtime/Commands/RuntimeLogCommand.cs
+index 72cd1b9..861ea93 100644
+--- a/com.unity.pipeline/Runtime/Commands/RuntimeLogCommand.cs
++++ b/com.unity.pipeline/Runtime/Commands/RuntimeLogCommand.cs
+@@ -9,7 +9,7 @@ namespace Unity.Pipeline.Runtime.Commands
+     /// </summary>
+     static class RuntimeLogCommand
+     {
+-        [CliCommand("log", "Write a message to Unity console", MainThreadRequired = true, RuntimeOnly = true, Tags = new[] { "observability/console" })]
++        [CliCommand("log", "Write a message to Unity console", MainThreadRequired = true, RuntimeOnly = true, Effect = CommandEffect.Stateful, Tags = new[] { "observability/console" })]
+         public static string LogMessage(
+             [CliArg("message", "Message to log to console", Required = true)] string message,
+             [CliArg("level", "Log level: info, warning, error")] string level = "info")
+diff --git a/com.unity.pipeline/Runtime/Commands/RuntimeStatusCommand.cs b/com.unity.pipeline/Runtime/Commands/RuntimeStatusCommand.cs
+index bd76309..2abed08 100644
+--- a/com.unity.pipeline/Runtime/Commands/RuntimeStatusCommand.cs
++++ b/com.unity.pipeline/Runtime/Commands/RuntimeStatusCommand.cs
+@@ -203,7 +203,7 @@ namespace Unity.Pipeline.Runtime.Commands
+     /// </summary>
+     static class RuntimeStatusCommand
+     {
+-        [CliCommand("runtime_status", "Get comprehensive runtime application status", MainThreadRequired = true, RuntimeOnly = true, Tags = new[] { "runtime" })]
++        [CliCommand("runtime_status", "Get comprehensive runtime application status", MainThreadRequired = true, RuntimeOnly = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "runtime" })]
+         public static RuntimeStatusResponse GetRuntimeStatus()
+         {
+             try
+diff --git a/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs b/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
+index d190fd4..82ac34e 100644
+--- a/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
++++ b/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
+@@ -858,6 +858,7 @@ namespace Unity.Pipeline
+         ///    client can cheaply browse, then fetch full detail only for the commands it
+         ///    intends to invoke.
+         ///  - query: case-insensitive substring match on name, description, or any tag.
++        ///  - effect: read_only, stateful, destructive or unknown. Echoed when applied.
+         ///  - tag: scope to a tag subtree via segment-aware prefix match ('assets' matches
+         ///    'assets' and 'assets/import' but not 'assetsx').
+         ///  - group_by: 'flat' (default) returns a 'commands' array; 'package' and 'tag'
+@@ -940,9 +941,18 @@ namespace Unity.Pipeline
+
+                 var query = queryString["query"];
+                 var tag = queryString["tag"];
++                var effect = queryString["effect"];
++                if (effect != null && effect != "read_only" && effect != "stateful" &&
++                    effect != "destructive" && effect != "unknown")
++                {
++                    await SendStatusResponse(response, 400, "Invalid Request",
++                        "Expected effect to be read_only, stateful, destructive or unknown");
++                    return;
++                }
+
+                 var filtered = CommandRegistry.DiscoverCommands()
+                     .Where(c => IncludeRuntimeOnlyCommands || !c.RuntimeOnly)
++                    .Where(c => effect == null || GetCommandEffect(c) == effect)
+                     .Where(c => MatchesQuery(c, query) && MatchesTagSubtree(c, tag));
+                 var matching = SortCommands(filtered, sortByPackage, descending).ToList();
+
+@@ -956,6 +966,10 @@ namespace Unity.Pipeline
+                     fullDetail ? BuildFullCommandResponse(c) : BuildCompactCommandResponse(c);
+
+                 var responseData = new Dictionary<string, object>();
++                // Older servers silently ignore unknown filters. Only acknowledge
++                // an explicit filter so existing catalog replies stay unchanged.
++                if (effect != null)
++                    responseData["effect"] = effect;
+                 if (groupByPackage)
+                     responseData["groups"] = BuildPackageGroups(page, project);
+                 else if (groupByTag)
+diff --git a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
+index 48d54d9..c4c0d90 100644
+--- a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
++++ b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
+@@ -1,10 +1,45 @@
+ using Newtonsoft.Json.Linq;
+ using NUnit.Framework;
++using System.Linq;
++using Unity.Pipeline.Commands;
+ using Unity.Pipeline.Runtime.Commands;
+ using UnityEngine;
+
+ namespace Unity.Pipeline.Tests.Runtime
+ {
++    public class CommandEffectTests
++    {
++        [Test]
++        public void BuiltInCommandsDeclareEffects()
++        {
++            var commands = CommandRegistry.DiscoverCommands()
++                .Where(c => !c.IsDynamic && (c.Package == "Unity.Pipeline" || c.Package == "Unity.Pipeline.Editor"))
++                .ToDictionary(c => c.Name);
++            CollectionAssert.IsEmpty(commands.Values.Where(c => c.Effect == CommandEffect.Unknown)
++                .Select(c => c.Name).ToArray());
++            Assert.AreEqual(CommandEffect.ReadOnly, commands["runtime_query"].Effect);
++            Assert.AreEqual(CommandEffect.Stateful, commands["runtime_interact"].Effect);
++            Assert.AreEqual(CommandEffect.Destructive, commands["eval"].Effect);
++#if UNITY_EDITOR
++            Assert.AreEqual(CommandEffect.Destructive, commands["menu"].Effect);
++            Assert.AreEqual(CommandEffect.Destructive, commands["batch"].Effect);
++            Assert.AreEqual(CommandEffect.Destructive, commands["profiler_analyze"].Effect);
++#endif
++        }
++
++        [Test]
++        public void NoEffectDeclarationStaysUnknown()
++        {
++            using (CommandRegistry.RegisterCommand("qa_undeclared_effect", "Effect test", (System.Func<int>)Read))
++            {
++                var command = CommandRegistry.DiscoverCommands().Single(c => c.Name == "qa_undeclared_effect");
++                Assert.AreEqual(CommandEffect.Unknown, command.Effect);
++            }
++        }
++
++        static int Read() => 1;
++    }
++
+     public class RuntimeQueryCommandTests
+     {
+         GameObject root;
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 51fa08b..6987c04 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.44",
++  "version": "0.6.0-2022.45",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

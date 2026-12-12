@@ -21,7 +21,7 @@ namespace Unity.Pipeline.Runtime.Commands
         [CliCommand("report_evals",
             "Aggregate local eval-usage telemetry into a ranked report: API fingerprint frequency, one-liner percentage, error rate, and command-coverage suggestions.",
             MainThreadRequired = false,
-            Tags = new[] { "observability/eval_usage" })]
+            Effect = CommandEffect.ReadOnly, Tags = new[] { "observability/eval_usage" })]
         public static EvalUsageReport ReportEvals(
             [CliArg("top", "Maximum entries in each ranked list (API fingerprints, and uncovered patterns suggested as commands). Accepted range: 0 or greater; negative values fall back to the default (50).")] int top = 50)
         {

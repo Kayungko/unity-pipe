@@ -50,7 +50,7 @@ namespace Unity.Pipeline.Editor.Commands
         /// List all available tests without executing any of them.
         /// Enumerates the test tree via TestRunnerApi.RetrieveTestList for the requested mode(s).
         /// </summary>
-        [CliCommand("list_tests", "List all available tests (EditMode and/or PlayMode) without running them", MainThreadRequired = true, Tags = new[] { "tests" })]
+        [CliCommand("list_tests", "List all available tests (EditMode and/or PlayMode) without running them", MainThreadRequired = true, Effect = CommandEffect.ReadOnly, Tags = new[] { "tests" })]
         public static async Task<TestListResponse> ListTests(
             [CliArg("mode", "Test mode: all, editor, playmode (default: all)")] string mode = "all")
         {

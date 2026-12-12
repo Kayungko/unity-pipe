@@ -46,7 +46,7 @@ namespace Unity.Pipeline.Editor.Commands
 
         [CliCommand("reload_file_player_interpreter",
             "Compile a file's (or folder's) [HotReload] method(s) and push the IL to a connected player (IL2CPP-safe) over PlayerConnection. Folders are walked recursively and pushed once.",
-            MainThreadRequired = true, Tags = new[] { "scripts/hotreload" })]
+            MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "scripts/hotreload" })]
         public static object PushReload(
             [CliArg("filename", "Source .cs file or a folder containing [HotReload] methods (e.g. Assets/pong.cs or Assets/Scripts)", Required = true)] string filename,
             [CliArg("player", "Target connected player id; -1 = broadcast to all connected players")] int player = -1)

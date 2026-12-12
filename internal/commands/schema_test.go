@@ -31,6 +31,7 @@ func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 		{"wait runtime", "condition", "string", "", true},
 		{"sequence", "file", "string", "", true},
 		{"sequence", "report-dir", "string", "", false},
+		{"commands", "effect", "string", "", false},
 		{"build-run", "settle-frames", "integer", 0, false},
 		{"player-run", "player-exe", "string", "", true},
 		{"player-run", "settle-frames", "integer", 0, false},

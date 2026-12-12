@@ -28,7 +28,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
         /// <see cref="Undo.AddComponent{T}(GameObject)"/> via the non-generic overload so the addition
         /// is reversible. Returns the new component's identity so its properties can be set next.
         /// </summary>
-        [CliCommand("add_component", "Add a component (by type name) to a GameObject.", Tags = new[] { "gameobjects/components" })]
+        [CliCommand("add_component", "Add a component (by type name) to a GameObject.", Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects/components" })]
         public static AuthoringResult AddComponent(
             [CliArg("target", "Handle of the GameObject.", Required = true)] ObjectRef target,
             [CliArg("type", "Component type name (e.g. 'Rigidbody' or 'UnityEngine.Camera').", Required = true)] string type)
@@ -57,7 +57,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
         /// </summary>
         [CliCommand("remove_component",
             "Remove a component from a GameObject. Provide either a component handle (target) or a GameObject handle (target) plus a type name.",
-            Tags = new[] { "gameobjects/components" })]
+            Effect = CommandEffect.Destructive, Tags = new[] { "gameobjects/components" })]
         public static AuthoringResult RemoveComponent(
             [CliArg("target", "Handle of the component to remove, OR of the GameObject when 'type' is given.", Required = true)] ObjectRef target,
             [CliArg("type", "Component type name to remove from the target GameObject (omit when 'target' already points at a component).")] string type = null)
@@ -82,7 +82,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
         /// </summary>
         [CliCommand("get_component_properties",
             "Get a component's serialized properties as a JSON map. Address the component by handle, or by GameObject handle + type.",
-            Tags = new[] { "gameobjects/components" })]
+            Effect = CommandEffect.ReadOnly, Tags = new[] { "gameobjects/components" })]
         public static ComponentPropertiesResult GetComponentProperties(
             [CliArg("target", "Handle of the component, OR of the GameObject when 'type' is given.", Required = true)] ObjectRef target,
             [CliArg("type", "Component type name on the target GameObject (omit when 'target' is a component handle).")] string type = null)
@@ -126,7 +126,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
         /// </summary>
         [CliCommand("set_component_properties",
             "Set serialized properties on a component (one Undo step). 'properties' maps property name -> value; object references accept an ObjectRef handle.",
-            Tags = new[] { "gameobjects/components" })]
+            Effect = CommandEffect.Stateful, Tags = new[] { "gameobjects/components" })]
         public static ComponentPropertiesResult SetComponentProperties(
             [CliArg("target", "Handle of the component, OR of the GameObject when 'type' is given.", Required = true)] ObjectRef target,
             [CliArg("properties", "Map of serialized property name to value. Vectors/colors are arrays; object refs are handle objects.", Required = true, ArbitraryKeys = true)] JObject properties,

@@ -42,7 +42,7 @@ namespace Unity.Pipeline.Editor.Commands
 #endif
     static class MenuItemCommand
     {
-        [CliCommand("menu", "Execute an Editor menu item by path, or list available items when no path is given", MainThreadRequired = true, Tags = new[] { "editor" })]
+        [CliCommand("menu", "Execute an Editor menu item by path, or list available items when no path is given", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "editor" })]
         public static MenuResponse ExecuteMenu(
             [CliArg("path", "Menu item path to execute, e.g. \"Assets/Reimport All\". Omit to list available menu items.")] string path = "")
         {

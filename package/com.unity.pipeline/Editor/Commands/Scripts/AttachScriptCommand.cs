@@ -32,7 +32,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
             "Add a MonoBehaviour to a GameObject by its (compiled) type name OR by its script asset path. " +
             "Provide exactly one of 'type' or 'script'. " +
             "If the type isn't compiled yet, returns a recoverable error: recompile, poll recompile_status, then retry.",
-            Tags = new[] { "scripts" })]
+            Effect = CommandEffect.Stateful, Tags = new[] { "scripts" })]
         public static AuthoringResult AttachScript(
             [CliArg("target", "Reference to the GameObject to add the component to (globalId/path/guid/instanceId/hierarchyPath).", Required = true)] ObjectRef target,
             [CliArg("type", "Component type name to add, e.g. PlayerController or Game.Player.PlayerController. Must already be compiled. Mutually exclusive with 'script'.")] string type = null,

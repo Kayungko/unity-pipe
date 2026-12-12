@@ -858,6 +858,7 @@ namespace Unity.Pipeline
         ///    client can cheaply browse, then fetch full detail only for the commands it
         ///    intends to invoke.
         ///  - query: case-insensitive substring match on name, description, or any tag.
+        ///  - effect: read_only, stateful, destructive or unknown. Echoed when applied.
         ///  - tag: scope to a tag subtree via segment-aware prefix match ('assets' matches
         ///    'assets' and 'assets/import' but not 'assetsx').
         ///  - group_by: 'flat' (default) returns a 'commands' array; 'package' and 'tag'
@@ -940,9 +941,18 @@ namespace Unity.Pipeline
 
                 var query = queryString["query"];
                 var tag = queryString["tag"];
+                var effect = queryString["effect"];
+                if (effect != null && effect != "read_only" && effect != "stateful" &&
+                    effect != "destructive" && effect != "unknown")
+                {
+                    await SendStatusResponse(response, 400, "Invalid Request",
+                        "Expected effect to be read_only, stateful, destructive or unknown");
+                    return;
+                }
 
                 var filtered = CommandRegistry.DiscoverCommands()
                     .Where(c => IncludeRuntimeOnlyCommands || !c.RuntimeOnly)
+                    .Where(c => effect == null || GetCommandEffect(c) == effect)
                     .Where(c => MatchesQuery(c, query) && MatchesTagSubtree(c, tag));
                 var matching = SortCommands(filtered, sortByPackage, descending).ToList();
 
@@ -956,6 +966,10 @@ namespace Unity.Pipeline
                     fullDetail ? BuildFullCommandResponse(c) : BuildCompactCommandResponse(c);
 
                 var responseData = new Dictionary<string, object>();
+                // Older servers silently ignore unknown filters. Only acknowledge
+                // an explicit filter so existing catalog replies stay unchanged.
+                if (effect != null)
+                    responseData["effect"] = effect;
                 if (groupByPackage)
                     responseData["groups"] = BuildPackageGroups(page, project);
                 else if (groupByTag)

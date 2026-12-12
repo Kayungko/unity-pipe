@@ -56,7 +56,16 @@ Use `pause=true` to pause Play Mode on the matching frame. When both capture and
 
 Poll with `wait_status` and pass the ID as `wait_id`. The CLI returns the terminal result under `error.data` for `timed_out` (21), `cancelled` (22), `failed` or `interrupted` (20). Use `wait_cancel` to stop a pending wait. A domain reload interrupts pending waits and retains their terminal results in the current Editor session. The limit is 32 pending waits and 128 retained results.
 
-The command catalog advertises `effect` as `read_only`, `stateful`, `destructive`, or `unknown`. Unknown is the default for commands without an explicit declaration.
+The command catalog advertises the strongest supported effect, even for calls that accept a dry run. The declaration describes command behavior. It does not grant permission, guarantee availability, or authorize automatic replay.
+
+| Effect | Interpretation |
+| --- | --- |
+| `read_only` | Inspects state without requesting a change to project content or the running session. May query external services or populate caches. |
+| `stateful` | Changes session state, performs an interaction, makes an undoable edit, or creates new output without replacing existing content. |
+| `destructive` | Can delete or overwrite content, discard state, change project settings, replace Profiler history, or run arbitrary operations. |
+| `unknown` | No explicit declaration. Never infer read-only behavior from the command name. |
+
+On 0.6.0-2022.45 or later, `GET /api/commands?effect=read_only` filters before pagination and grouping. Combine with `query` and `tag`. Check the top-level `effect` acknowledgment because older servers may silently ignore new filters. Unfiltered requests retain the previous shape.
 
 ### `editor_quit`
 

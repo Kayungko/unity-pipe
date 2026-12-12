@@ -26,7 +26,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
         [CliCommand("list_build_targets",
             "List the known BuildTarget values with their group and whether build support is installed.",
             MainThreadRequired = true,
-            Tags = new[] { "build/targets" })]
+            Effect = CommandEffect.ReadOnly, Tags = new[] { "build/targets" })]
         public static object ListBuildTargets()
         {
             var targets = new List<BuildTargetInfo>();
@@ -69,7 +69,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
         [CliCommand("get_build_settings",
             "Read the current build configuration from EditorUserBuildSettings / EditorBuildSettings.",
             MainThreadRequired = true,
-            Tags = new[] { "build/settings" })]
+            Effect = CommandEffect.ReadOnly, Tags = new[] { "build/settings" })]
         public static object GetBuildSettings()
         {
             var target = EditorUserBuildSettings.activeBuildTarget;
@@ -98,7 +98,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
             "Set mutable EditorUserBuildSettings fields. Does NOT manage scenes (use add_scene_to_build / " +
             "remove_scene_from_build) or switch target (use switch_build_target). Use dry_run to preview.",
             MainThreadRequired = true,
-            Tags = new[] { "build/settings" })]
+            Effect = CommandEffect.Destructive, Tags = new[] { "build/settings" })]
         public static object SetBuildSettings(
             [CliArg("settings", "Fields to change; omitted fields are left unchanged.")] SetBuildSettingsInput settings = null,
             [CliArg("confirm", "Apply the changes. Without it the call is refused.")] bool confirm = false,
@@ -153,7 +153,7 @@ namespace Unity.Pipeline.Editor.Commands.Build
         [CliCommand("list_build_profiles",
             "List Build Profile assets in the project (Unity 6 only). Returns feature_unavailable on earlier versions.",
             MainThreadRequired = true,
-            Tags = new[] { "build/settings" })]
+            Effect = CommandEffect.ReadOnly, Tags = new[] { "build/settings" })]
         public static object ListBuildProfiles()
         {
             if (!BuildProfiles.IsSupported)
