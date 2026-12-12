@@ -11,6 +11,7 @@ func TestOperationReceipts(t *testing.T) {
 		`{"command":"exec","result":{"runId":"a"}}`:                    "",
 		`{"command":"recompile","result":{}}`:                          "",
 		`{"command":"run_tests","buildId":"a"}`:                        "",
+		`{"status":"completed","buildId":"a"}`:                         "",
 		`{"buildId":" "}`:                                              "",
 	} {
 		op, id, err := parseOperation([]byte(`{"ok":true,"data":` + data + "}"))

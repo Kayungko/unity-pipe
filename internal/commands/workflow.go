@@ -219,8 +219,11 @@ func (s workflowStep) execute(ctx context.Context, rt *Runtime, dir string, resu
 		data, err = s.action(ctx, rt, dir)
 	} else {
 		if !existing {
-			if _, err := waitReadyCommand().Run(rt, nil); err != nil {
-				return err
+			// A saved fix must be importable while the previous compile is failed.
+			if s.Op != "compile" {
+				if _, err := waitReadyCommand().Run(rt, nil); err != nil {
+					return err
+				}
 			}
 			if ctx.Err() != nil {
 				return protocol.ErrJobCancelled("workflow cancelled")

@@ -20,8 +20,8 @@ func parseOperation(raw []byte) (string, string, error) {
 	var envelope struct {
 		OK   bool
 		Data struct {
-			Command, BuildID, RunID string
-			Result                  json.RawMessage
+			Command, BuildID, RunID, Status string
+			Result                          json.RawMessage
 		}
 	}
 	bad := usageErr("wait operation: expected a single successful --no-wait receipt with an unambiguous ID (Pipeline 0.6.0-2022.51+ for compile)")
@@ -32,7 +32,7 @@ func parseOperation(raw []byte) (string, string, error) {
 	if d.RunID != "" {
 		return "", "", bad
 	}
-	if d.Command == "" && strings.TrimSpace(d.BuildID) != "" && len(d.Result) == 0 {
+	if d.Command == "" && d.Status == "queued" && strings.TrimSpace(d.BuildID) != "" && len(d.Result) == 0 {
 		return "build", d.BuildID, nil
 	}
 	var payload struct{ RunID, BuildID string }

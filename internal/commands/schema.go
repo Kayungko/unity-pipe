@@ -57,7 +57,7 @@ func SchemaCommand() SubCommand {
 func describeCLI(query string) (cliSchema, error) {
 	result := cliSchema{SchemaVersion: 1, CLIVersion: Version, Commands: []cliCommandSchema{}}
 	add := func(sc SubCommand, invocation []string, batch bool) error {
-		waitChild := query == "wait" && len(invocation) == 2 && invocation[0] == "wait"
+		waitChild := (query == "wait" || query == "watch") && len(invocation) == 2 && invocation[0] == query
 		if query != "" && query != sc.Name && query != strings.Join(invocation, " ") && !waitChild && !slices.Contains(sc.Aliases, query) {
 			return nil
 		}

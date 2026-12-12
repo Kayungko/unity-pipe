@@ -1,0 +1,67 @@
+# 保存后自动验证
+
+以下例子使用 Windows PowerShell 7，工程路径为 $project，报告根目录为 $reports，两个目录互不包含。先用 `upipe catalog --project-path $project --json` 核对当前 Editor 的命令和参数。要同时查看运行中的开发 Player，加 `--include-player <Player 所在目录>`。检查各端的 `available`，离线时仍可以读取本地 CLI 目录。
+
+## 选择执行方式
+
+| 需要验证的内容 | 入口 | 条件 |
+| --- | --- | --- |
+| 保存脚本后运行测试 | `watch test --unity <Unity.exe> --filter Smoke` | 关闭这个工程的 Editor，每轮自动启动 batchmode |
+| 保存资产后比较画面 | `watch preview --config live.json --confirm` | 运行中的 Editor、同工程专用预览 Player |
+| 执行一次清单 | `workflow run --config flow.json --confirm` | 执行 Editor 命令时保持工程打开 |
+| 保存后执行清单 | `watch workflow --config flow.json --confirm` | 同上，配置在监听启动时读取 |
+
+四个入口都需指定 `--project-path` 和新的 `--output-dir`。监听默认静默 750ms 后执行，期间多次保存只排一轮。运行中再次保存会在本轮结束后重新扫描。每轮写入独立的 `round-NNN/result.json`。失败后继续监听。可用 `--max-rounds 2` 限定两轮，退出码取末轮结果，同时检查汇总中的 `failed`。取消返回 22。
+
+`watch test` 默认只看脚本和程序集等源码，`--assets` 增加场景、Prefab、材质、纹理、动画和 meta 等。可用 `--affected --from REV --to REV` 替代过滤器，走现有 `test` 的 Git 快照或指定 P4 参数的已提交 CL 选测逻辑。保存触发扫描，未提交文件的内容不会自动成为版本快照。
+
+## 视觉清单 live.json
+
+```json
+{
+  "playerExe": "Preview/Test.exe",
+  "cases": [
+    {
+      "id": "panel",
+      "asset": "Assets/Canvas.prefab",
+      "captureNode": "/Frame/Outer/Inner/Fill",
+      "resolutions": [
+        {"width": 640, "height": 360, "baseline": "refs/wide.png", "nodeBaseline": "refs/fill.png"},
+        {"width": 480, "height": 800}
+      ]
+    },
+    {"id": "clip", "asset": "Assets/Tile.prefab", "clip": "Stretch", "time": 0.5},
+    {"id": "color", "asset": "Assets/Blue.mat", "replacementKind": "material", "node": "/Tile"}
+  ]
+}
+```
+
+资产路径从工程根开始。Player 和基线路径相对清单文件。每轮刷新资源并重新打包，使用同一个专用预览进程完成所有分辨率，退出后查看 `captures/report.html`。省略基线会只采集画面。人工确认后将参考图另存，避免用新截图覆盖基线。普通游戏开发包与专用预览包用途不同。
+
+URP 14 回归时，用一台 Base 相机渲染目标作为基线，再用 Base + Overlay 堆栈复验，让目标层只对 Overlay 可见。核对替换前后的目标色和两套截图之间的差异。分别检查横竖屏全图和遮罩内节点。对同一动画按 0、1、0 秒采样，首尾应相同，中间应有变化。
+
+## 工作流清单 flow.json
+
+```json
+{
+  "version": 1,
+  "steps": [
+    {"op": "compile"},
+    {"op": "test", "filter": "Smoke"},
+    {"op": "preview", "config": "live.json"},
+    {"op": "build", "config": "dev"},
+    {"op": "player-run"},
+    {"op": "sequence", "file": "steps.json"}
+  ]
+}
+```
+
+`dev` 引用工程 `.upipe/builds.json` 的 Windows Development 配置。后两步各启动一次 IL2CPP 开发包，分别验证启动截图和操作序列。也可以省略构建，在对应步骤填写 `playerExe`。操作序列沿用 `sequence` 的 version 1 格式，要求已开启运行时 Pipeline。
+
+```powershell
+upipe workflow run --config flow.json --project-path $project --output-dir "$reports/run1" --confirm --timeout 15m --json
+```
+
+查看 `failedStep` 定位第一个失败步骤。编译、测试和构建分开保存提交回执和最终结果，测试另存 NUnit XML。等待被中断后，用同一条命令追加 `--resume` 跳过已完成步骤，按原 ID 接续。配置改变、回执丢失或执行中的操作序列结果未知时拒绝重放。保留报告目录原样，处理实际失败后另起一次运行。
+
+也可把 `recompile`、`test`、`build` 的 `--no-wait --json` 原始回执交给 `wait operation --from receipt.json --project-path $project --json`。超时 21 或取消 22 只结束等待。Editor 覆盖旧状态后需要人工核对，不能将最新任务的结果算在之前的提交上。

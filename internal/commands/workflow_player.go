@@ -66,6 +66,24 @@ func runPlayerSequence(parent context.Context, rt *Runtime, dir, exe string, pla
 		}
 		return d, nil
 	}
+	// Ask only the owned runtime to quit. The process scope remains the
+	// fallback for a disconnected or unresponsive development Player.
+	defer func() {
+		if player.exited() {
+			return
+		}
+		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		client.Context = shutdown
+		if _, e := client.Source(); e != nil {
+			return
+		}
+		_, _ = client.Exec("quit", protocol.ExecOptions{Parameters: map[string]any{"exitCode": 0}, Timeout: time.Second})
+		select {
+		case <-player.done:
+		case <-shutdown.Done():
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
