@@ -113,11 +113,13 @@ func BuildCommand() SubCommand {
 }
 
 type buildState struct {
-	Status  string
-	BuildID string
-	Result  string
-	Message string
-	Valid   *bool
+	Status      string
+	BuildID     string
+	Result      string
+	Message     string
+	Valid       *bool
+	TotalErrors int
+	Errors      []json.RawMessage
 }
 
 func parseBuildState(raw json.RawMessage) (json.RawMessage, buildState, error) {
@@ -151,6 +153,10 @@ func (rt *Runtime) waitForBuild(id string) (any, error) {
 		case "completed":
 			switch strings.ToLower(status.Result) {
 			case "succeeded":
+				// Unity 2022 can report Succeeded alongside assertions in the build steps.
+				if status.TotalErrors > 0 || len(status.Errors) > 0 {
+					return protocol.PollStep{}, buildFailure(body, "Unity reported Succeeded but the build report contains errors")
+				}
 			case "cancelled", "canceled":
 				failure := protocol.ErrJobCancelled("Unity cancelled the build")
 				failure.Data = body
