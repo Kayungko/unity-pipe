@@ -130,11 +130,20 @@ upipe test --mode editor --filter MyFixture.MyTest
 ```
 
 `upipe test` submits `run_tests --async_tests=true` and polls `test_status`.
-A filter matching zero tests is reported as `{"status":"completed","message":"filter matched no tests"}`, not a failure.
+For an acceptance run, add `--require-match --nunit <file> --json`. A filter
+matching no tests normally completes. With `--require-match` it exits 20 even
+if the XML says Passed with total=0. Check the exit code and summary.total.
+Use `--mode all` for EditMode then PlayMode under one run ID. After fixing a
+failure, use `test --rerun-failed --failed-run-id <id>` on the same project.
 
-> **Known caveat:** when any selected test *fails*, the server may surface an
-> opaque summary. Re-run a narrower `--filter`, or inspect the editor's Test
-> Runner / logs for per-test detail.
+For a Player preflight, use `upipe build --project-path <project> --dry-run --target StandaloneWindows64 --scene Assets/Example.unity --output-path Builds/Example.exe --json`.
+Supply a real scene. Inspect `data.valid`, `scenes`, `target`, and
+`validationErrors` (under `error.data` on validation failure, exit 20).
+An empty scene list can pass validation. Verify the intended scenes explicitly.
+A dry run never queues a build. For a completed build, check the CLI exit code.
+Even a Succeeded report fails if totalErrors is positive or errors is nonempty.
+For raw `exec build_status` or `exec recompile_status`, decode `data.result`
+once more if it is a JSON string. Match the submitted ID before using a report.
 
 ## 2.5 Batchmode, Player evidence, and offline review
 
@@ -210,21 +219,26 @@ Require active Input System (new or Both) and an enabled device. For uGUI check 
 
 ## 3. Runtime hot reload
 
-Change gameplay code in a **running** game with no domain reload. The game
-must be live: enter Editor Play Mode (`upipe exec editor_play --set enable=true`)
-or run a dev Player. A `RuntimePipelineManager` in the scene auto-discovers
-tagged methods on `Awake` (no manual registration). Mono only — Editor Play
-Mode and Mono desktop dev builds, not IL2CPP.
+Start Editor Play Mode with `editor_play`, or use a Development Player with
+runtime Pipeline enabled. Use `editor_stop` to exit Play Mode only if you
+started it. Check the target's `commands --full` first.
 
-### Prefer: in-place — `reload_file`
+### In-place reload of a tagged method
 
-1. Tag the method `[HotReload]` on the MonoBehaviour.
-2. Edit its body on disk.
-3. Apply (re-run to iterate): `upipe exec reload_file --set filename=Assets/Spinner.cs`
-   (add `--set pdb=true` for debuggable reloads with a source-mapped PDB).
-
-Constraints: `void` instance methods only; **public** members only; debugging
-requires `pdb=true` (the default emits no symbols).
+1. Add `[HotReload]` to a public instance method returning void before building.
+2. With the compiled baseline running, edit the body only. Keep the signature
+   unchanged, including for a method in a second partial declaration.
+3. Choose the backend and send the file to the **Editor** with an explicit
+   `--project-path`. For Editor Mono use `exec reload_file --set filename=Assets/Spinner.cs`.
+   Use `reload_file_editor_interpreter` to check the interpreter subset in Play Mode.
+   For an IL2CPP Development Player use `exec reload_file_player_interpreter --set filename=Assets/Spinner.cs --set player=<connected-id>`.
+   Verify the Unity PlayerConnection ID for that Player first. Never omit it
+   or use -1 for a single target. A PID or Profiler target ID is not a substitute.
+4. Inspect `data.result.success` in addition to the exit code. Signature
+   rejection can return exit 0 and outer ok=true. Preserve the last working
+   body on failure. Restore the original source and reapply to roll back.
+   Check live behavior on the target after each change. A push alone does
+   not confirm execution. Unchanged methods can return an up-to-date result.
 
 ### Alternative: with helper — `reload_file_override`
 

@@ -25,13 +25,14 @@ const (
 // the exit code, a short machine-readable kind, and optional structured data
 // (e.g. the compile error list of a failed recompile).
 type UpipeError struct {
-	Code      int          `json:"code"`
-	Kind      string       `json:"kind"`
-	Message   string       `json:"message"`
-	Retryable bool         `json:"retryable"`
-	Data      any          `json:"data,omitempty"`
-	Guidance  *Guidance    `json:"guidance,omitempty"`
-	Logs      []CommandLog `json:"-"`
+	Code       int          `json:"code"`
+	Kind       string       `json:"kind"`
+	Message    string       `json:"message"`
+	Retryable  bool         `json:"retryable"`
+	Data       any          `json:"data,omitempty"`
+	Guidance   *Guidance    `json:"guidance,omitempty"`
+	HTTPStatus int          `json:"-"`
+	Logs       []CommandLog `json:"-"`
 }
 
 func (e *UpipeError) Error() string {

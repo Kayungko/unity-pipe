@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -101,6 +102,20 @@ func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorRea
 	defer tick.Stop()
 	client := *rt.Client
 	client.Context = ctx
+	// A domain reload can briefly answer GET /api/status with a bare 400.
+	// Allow one fresh descriptor probe, never a retry of a rejected command.
+	retriedBadStatus := false
+	retryProbe := func(err error) bool {
+		if out.Phase == "blocked_by_dialog" {
+			return false
+		}
+		failure := protocol.AsUpipeError(err)
+		if out.Phase == "connecting" && !retriedBadStatus && failure.HTTPStatus == http.StatusBadRequest && failure.Data == nil {
+			retriedBadStatus = true
+			return true
+		}
+		return retryEditorReady(err)
+	}
 	var pinnedPID int
 	var previous readyGeneration
 	for ctx.Err() == nil {
@@ -126,7 +141,7 @@ func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorRea
 			if ctx.Err() != nil {
 				break
 			}
-			if err != nil && (out.Phase == "blocked_by_dialog" || !retryEditorReady(err)) {
+			if err != nil && !retryProbe(err) {
 				return out, err
 			}
 			if ready {
@@ -139,7 +154,7 @@ func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorRea
 					if ctx.Err() != nil {
 						break
 					}
-					if err != nil && (out.Phase == "blocked_by_dialog" || !retryEditorReady(err)) {
+					if err != nil && !retryProbe(err) {
 						return out, err
 					}
 					fresh, sourceErr := rt.Client.Source()
