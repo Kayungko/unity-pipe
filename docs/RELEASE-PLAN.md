@@ -62,7 +62,8 @@ v0.4.4 增加 `upipe logs` 和 `--follow`，支持严重级别、初始尾部条
 3. v0.4.6 增加 `upipe player-run`，使用显式 exe 复跑已有 Windows IL2CPP 开发包，复用启动场景等待、截图和日志。隔离工程验收同一产物连续启动、全目录 SHA256 一致、产物缺失提示、超时和取消后的进程回收，以及原 `build-run` 的结果兼容。 [Unity CLI 构建命令参考](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands#projects-builds-and-templates)
 4. v0.4.7 在 Windows Runner 模板中接入可选的 Player 启动截图阶段。用同一套候选包在本机 Windows 先验收测试、构建、运行与归档，再在有授权 Unity 的自托管 Runner 上复验。验证测试失败跳过构建和启动、Player 超时保留日志和原退出码。
 5. v0.4.8 修复 `pkg-install` 重复写入相同文件的问题。隔离工程从 UPM `.37` 升级到 `.38`，逐文件核对 SHA256 和修改时间。升级时只写新增和内容变化的文件，原包重装应返回 `written=0`。验证只读拒绝、`--dry-run`、`--prune` 和升级后 Editor 连接。
-6. v1.0 候选在干净 Windows 环境和实际 CI Runner 上，用同一发布包串行验收安装升级、AI Skill、资产预览、测试构建和性能诊断。记录实测平台与 Unity 版本。本机隔离目录的回归单独记录，干净系统和自托管 Runner 仍需各自的运行证据。
+6. v0.4.9 修复资产导入进程在域重载后误报构建中断的问题。在隔离 Unity 2022.3.23f1 工程中，构建期间启动导入进程，验收成功和真实失败，再让排队中的请求因主 Editor 域重载而中断。每轮对照提交 ID、CLI 最终结果、`build_status` 与实际构建次数，禁止自动重发。
+7. v1.0 候选在干净 Windows 环境和实际 CI Runner 上，用同一发布包串行验收安装升级、AI Skill、资产预览、测试构建和性能诊断。记录实测平台与 Unity 版本。本机隔离目录的回归单独记录，干净系统和自托管 Runner 仍需各自的运行证据。
 
 ## 已发布基线
 

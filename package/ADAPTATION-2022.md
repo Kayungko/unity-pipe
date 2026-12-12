@@ -2,7 +2,7 @@
 
 上游基线：`com.unity.pipeline` **0.6.0-exp.1**（Unity Registry tgz，upstream revision `27af91a943315a5702ac7679241399b649d6a20d`），官方要求 Unity 6.0+。扫描证据：`.tmpfiles/upstream-0.6-scan/`（registry `dist-tags.latest` = 0.6.0-exp.1，2026-09-02）。
 
-本仓库 vendored 版本为 **0.6.0-2022.38**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
+本仓库 vendored 版本为 **0.6.0-2022.39**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
 
 版本命名依据：SemVer 比较预发布版本时，纯数字标识符的优先级低于非数字标识符。`2022.2` 低于 `exp.1`。适配包通过 `pkg-install` 写入工程的 `Packages/com.unity.pipeline/`，UPM 使用这个 embedded 包。
 
@@ -50,6 +50,7 @@
 | Unity 资产包导出 | `patches/0041-asset-package-export.patch` | 调用 Unity 2022 原生导出接口，支持多路径、文件夹和依赖 | 核对嵌套 Prefab、跨目录 Sprite 和 GUID，验证同名输出保持原哈希 |
 | Unity 资产包导入 | `patches/0042-asset-package-import.patch` | 在目标 Editor 检查路径、GUID 和已安装的 UPM 依赖，再通过 Unity 原生接口导入并回读 | 用两个隔离工程验收双向冲突、依赖缺失与恢复、拒绝后哈希及嵌套引用 |
 | 常驻 Editor 严格编译 | `patches/0043-live-strict-compilation.patch` | 从干净脚本缓存重新编译，按 Run ID 读取诊断并跨域重载保留结果 | 复测缓存警告、编译错误、同一 Editor 恢复和原有模式 |
+| 构建状态恢复 | `patches/0044-build-status-owner.patch` | 仅主 Editor 可恢复队列并执行构建，防止导入进程初始化时覆盖共享状态 | 在构建预处理阶段启动导入进程，核对成功、失败和主 Editor 队列中断时的 ID 与构建次数 |
 
 守门：根级 `patches_sync_test.go` 断言「upstream+patches 与 vendored 树的实际差异文件集合」完全登记在 patch 链中——改了 vendored 而不重新生成快照会 fail build（对齐 `recipes_sync_test.go` 的治理模式）。
 

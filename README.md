@@ -558,7 +558,9 @@ upipe build --confirm --target StandaloneWindows64 --scene Assets/Main.unity --o
 upipe dialog --json
 ```
 
-`build` 默认等待同一 build ID 的报告。用 `--no-wait` 获取排队 ID，再查询 `exec build_status`。CLI 等待超时后，Editor 中的构建可能仍在运行。`--profile` 需要 Unity 6；使用时由配置决定构建目标和场景。Unity 2022 会明确拒绝该参数。
+`build` 默认等待同一 build ID 的报告。用 `--no-wait` 获取排队 ID，再查询 `exec build_status`。CLI 超时后，Editor 可能仍在构建，应按原 ID 查询，避免重复提交。`--profile` 需要 Unity 6，由配置决定构建目标和场景。Unity 2022 会明确拒绝该参数。
+
+Pipeline `0.6.0-2022.39` 起，只有主 Editor 恢复构建队列。资产导入进程启动时不会把正在执行的构建标为中断。构建失败和队列中断都返回退出码 20，前者在 `error.data` 中有 `status=completed` 和 `result=Failed`，后者有 `status=interrupted`。两者均保留原 `buildId`。
 
 `dialog` 返回当前可识别的对话框。可检测性依赖 Editor 版本和平台，`available=false` 表示当前实例没有检测能力。Unity 2022 Windows 可报告已识别的原生模态标题。
 

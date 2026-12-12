@@ -92,6 +92,11 @@ namespace Unity.Pipeline.Editor.Commands.Build
 
         static BuildCommand()
         {
+            // Import workers also run InitializeOnLoad and share the project's Temp
+            // directory. Only the Editor that owns the queue may recover its status.
+            if (!PipelineServerStartup.IsMainProcess())
+                return;
+
             RestoreInterruptedStatus();
             EditorApplication.update += OnUpdate;
         }

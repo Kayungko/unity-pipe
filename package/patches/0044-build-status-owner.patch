@@ -1,0 +1,44 @@
+diff --git a/com.unity.pipeline/Documentation~/commands/build-and-compilation.md b/com.unity.pipeline/Documentation~/commands/build-and-compilation.md
+index bb55037..59a6212 100644
+--- a/com.unity.pipeline/Documentation~/commands/build-and-compilation.md
++++ b/com.unity.pipeline/Documentation~/commands/build-and-compilation.md
+@@ -21,7 +21,9 @@ Supported `options` values (case-insensitive): `Development`, `AllowDebugging`,
+ **Notes:** `MainThreadRequired = false`. Async — validates + queues, returns `queued` immediately, then an editor tick runs the (blocking) build; poll `build_status` until status is `completed`. Only one build at a time (returns `busy` otherwise). Mutating: gated by the `confirm`/`dry_run` convention — pass `confirm=true` for a real build, or `dry_run=true` to validate target/outputPath/scenes without building (nothing is queued on a dry run or on validation failure).
+
+ ### `build_status`
+-Return the current or latest build state. A completed build includes the BuildReport. An interrupted build has a build ID and a message if the Editor reloaded or restarted before a report was written. The result is retained until the next build.
++Return the current or latest build state. Starting with Pipeline 0.6.0-2022.39, only the main Editor recovers the build queue on domain reload. Starting an asset import worker during a build preserves the active status. A lost queue on Editor reload returns `interrupted` with the original build ID. A completed build includes the BuildReport, even on failure. The result is retained until the next build.
++
++Submit `build` once. After reconnecting, poll only `build_status` and check that `buildId` matches the submission. Stop on `completed` or `interrupted`. A CLI timeout does not cancel the Editor build.
+
+ No parameters.
+
+diff --git a/com.unity.pipeline/Editor/Commands/Build/BuildCommand.cs b/com.unity.pipeline/Editor/Commands/Build/BuildCommand.cs
+index 9b3d5fa..86bd9cd 100644
+--- a/com.unity.pipeline/Editor/Commands/Build/BuildCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/Build/BuildCommand.cs
+@@ -92,6 +92,11 @@ namespace Unity.Pipeline.Editor.Commands.Build
+
+         static BuildCommand()
+         {
++            // Import workers also run InitializeOnLoad and share the project's Temp
++            // directory. Only the Editor that owns the queue may recover its status.
++            if (!PipelineServerStartup.IsMainProcess())
++                return;
++
+             RestoreInterruptedStatus();
+             EditorApplication.update += OnUpdate;
+         }
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index dbce595..d281f12 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.38",
++  "version": "0.6.0-2022.39",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

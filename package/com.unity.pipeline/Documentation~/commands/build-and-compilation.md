@@ -21,7 +21,9 @@ Supported `options` values (case-insensitive): `Development`, `AllowDebugging`, 
 **Notes:** `MainThreadRequired = false`. Async — validates + queues, returns `queued` immediately, then an editor tick runs the (blocking) build; poll `build_status` until status is `completed`. Only one build at a time (returns `busy` otherwise). Mutating: gated by the `confirm`/`dry_run` convention — pass `confirm=true` for a real build, or `dry_run=true` to validate target/outputPath/scenes without building (nothing is queued on a dry run or on validation failure).
 
 ### `build_status`
-Return the current or latest build state. A completed build includes the BuildReport. An interrupted build has a build ID and a message if the Editor reloaded or restarted before a report was written. The result is retained until the next build.
+Return the current or latest build state. Starting with Pipeline 0.6.0-2022.39, only the main Editor recovers the build queue on domain reload. Starting an asset import worker during a build preserves the active status. A lost queue on Editor reload returns `interrupted` with the original build ID. A completed build includes the BuildReport, even on failure. The result is retained until the next build.
+
+Submit `build` once. After reconnecting, poll only `build_status` and check that `buildId` matches the submission. Stop on `completed` or `interrupted`. A CLI timeout does not cancel the Editor build.
 
 No parameters.
 
