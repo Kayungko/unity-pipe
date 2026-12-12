@@ -271,10 +271,14 @@ The port file is rewritten after every domain reload — always re-read it.
 - **set_autotick first.** Without it, recompile and tests can hang while the editor
   is unfocused.
 - **Hot reload needs the game running.** Enter Play Mode or run a dev Player first.
-- **Player-only commands need a dev Player.** `log`, `set_timescale`,
-  `runtime_status`, etc. hit the Runtime server, absent in the Editor.
-- **Domain reloads drop connections.** upipe retries internally (re-reading the
-  port file); during a reload expect exit 13/11 transiently — retry, don't assume failure.
+- **Discover each target separately.** The Editor hides `RuntimeOnly` commands
+  such as `runtime_status` from `commands` and `help`. Direct calls can still resolve
+  for compatibility. Use the development Player for those commands and choose
+  only commands advertised on the intended target. For example, use
+  `editor_status` on the Editor and `runtime_status` on the Player.
+- **Domain reloads drop connections.** Exit 11 or 13 alone cannot tell you
+  whether a write ran. Check `error.retryable` and any outcome or guidance.
+  Never replay an unknown outcome. Read back state or resume the original job.
 - **Target a specific project** with `--project-path <root>` when cwd is elsewhere.
 - **Any command not wrapped as a subcommand** goes through `upipe exec <name> --set k=v`
   (values are JSON-scalar coerced: "true"→bool, "60"→number).
