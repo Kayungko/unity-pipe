@@ -16,7 +16,7 @@ import (
 func WaitCommand() SubCommand {
 	return SubCommand{
 		Name:     "wait",
-		Synopsis: "wait for a connected Editor: upipe wait ready | upipe wait test --run-id ID",
+		Synopsis: "upipe wait ready | wait test --run-id ID | wait runtime --condition KIND",
 		Run: func(rt *Runtime, args []string) (any, error) {
 			if len(args) > 0 {
 				switch args[0] {
@@ -24,6 +24,8 @@ func WaitCommand() SubCommand {
 					return waitReadyCommand().Run(rt, args[1:])
 				case "test":
 					return testStatusCommand("wait test", true).Run(rt, args[1:])
+				case "runtime":
+					return WaitRuntimeCommand().Run(rt, args[1:])
 				}
 			}
 			flags := newFlagSet("upipe wait")
@@ -31,7 +33,7 @@ func WaitCommand() SubCommand {
 			if _, err := parseArgs(flags, args); err != nil {
 				return nil, usageErr("wait: " + err.Error())
 			}
-			return nil, usageErr("wait: expected 'ready' or 'test'")
+			return nil, usageErr("wait: expected 'ready', 'test' or 'runtime'")
 		},
 	}
 }

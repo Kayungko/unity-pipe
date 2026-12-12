@@ -113,7 +113,7 @@ func (sc SubCommand) RequiresProjectPath() bool {
 // AcceptsPlayerPath reports whether dispatch can select a development Player.
 func (sc SubCommand) AcceptsPlayerPath() bool {
 	switch sc.Name {
-	case "status", "commands", "exec", "help", "job", "job-cancel":
+	case "status", "commands", "exec", "help", "job", "job-cancel", "wait runtime":
 		return true
 	}
 	return false

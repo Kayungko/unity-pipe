@@ -29,7 +29,7 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 | v0.5.0 | Input System 可选依赖和真实输入 | Legacy 无依赖可编译，输入不可用时明确失败。新输入和 Both 在 Play Mode 和 Windows IL2CPP 开发 Player 验证键盘、鼠标、UGUI 回调、禁用和遮挡。记录未覆盖组合。禁止直接调用按钮事件替代输入。 |
 | v0.5.1 | 运行时节点查询 `runtime_query` | Play Mode 和 IL2CPP 开发 Player 读取同路径节点、附加场景、常驻节点、隐藏层级和 UGUI / TMP 文本。用 v0.5.0 点击后按原实例 ID 回读状态，验收零匹配、分页和非法参数。 |
 | v0.5.2 | 按节点交互 `runtime_interact` | 在 Play Mode 和 IL2CPP 开发包验证 Overlay、Camera 和嵌套 Canvas 下 Button、Toggle、Slider、InputField 的实际回调与独立状态回读。遮挡、禁用、不可交互、同名歧义时不发送输入。输入后验证失败须保留实际状态。 |
-| v0.5.3 | 条件等待 | 节点出现、消失、文本和场景变化，覆盖超时、取消和断连。 |
+| v0.5.3 | 条件等待 `upipe wait runtime` | 在 Play Mode 与 Windows IL2CPP 开发 Player 验收节点出现、消失、激活、文本、Toggle、Slider、可交互状态和活动场景切换。核对超时 21、取消 22、断连 11、最后观测和单信封 JSON。 |
 | v0.5.4 | 操作序列 | 复跑点击、输入、等待和断言。失败时给出步骤编号，已执行输入不自动重发。 |
 | v0.5.5 | 运行报告 | 归档每步结果、截图和日志，在另一目录离线复核失败现场。 |
 

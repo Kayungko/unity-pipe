@@ -25,6 +25,18 @@ namespace Unity.Pipeline.Tests.Runtime
         public void Cleanup() => Object.DestroyImmediate(root);
 
         [Test]
+        public void SceneOnly_ReturnsActiveSceneWithoutEnumeratingNodes()
+        {
+            var result = JObject.FromObject(RuntimeQueryCommand.Query(sceneOnly: true).Value);
+            var current = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            Assert.AreEqual(current.handle, (int)result["activeScene"]["handle"]);
+            Assert.AreEqual(current.name, (string)result["activeScene"]["name"]);
+            Assert.AreEqual(current.path, (string)result["activeScene"]["path"]);
+            Assert.IsTrue((bool)result["activeScene"]["isLoaded"]);
+            Assert.IsNull(result["nodes"]);
+        }
+
+        [Test]
         public void SamePath_RetainsEachIdentityAcrossPages()
         {
             JObject Page(int offset) => JObject.FromObject(RuntimeQueryCommand.Query(

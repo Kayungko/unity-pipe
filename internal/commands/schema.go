@@ -81,7 +81,7 @@ func describeCLI(query string) (cliSchema, error) {
 			return result, err
 		}
 	}
-	for _, sub := range []SubCommand{waitReadyCommand(), testStatusCommand("wait test", true)} {
+	for _, sub := range []SubCommand{waitReadyCommand(), testStatusCommand("wait test", true), WaitRuntimeCommand()} {
 		if err := add(sub, strings.Fields(sub.Name), false); err != nil {
 			return result, err
 		}
@@ -159,6 +159,8 @@ func requiresLiveUnity(sc SubCommand) bool {
 
 func requiredCLIFlag(command, flag string) bool {
 	switch command {
+	case "wait runtime":
+		return flag == "condition"
 	case "wait test":
 		return flag == "run-id" || flag == "project-path"
 	case "test-status", "test-cancel":

@@ -1,0 +1,93 @@
+diff --git a/com.unity.pipeline/Documentation~/commands/runtime.md b/com.unity.pipeline/Documentation~/commands/runtime.md
+index 837bf54..ec34ef1 100644
+--- a/com.unity.pipeline/Documentation~/commands/runtime.md
++++ b/com.unity.pipeline/Documentation~/commands/runtime.md
+@@ -52,11 +52,14 @@ Read a main-thread snapshot of loaded GameObjects in Play Mode or a development
+ | `component` | omitted | Exact simple or full component type name. |
+ | `includeInactive` | true | Set false to require activeInHierarchy. |
+ | `offset`, `limit` | 0, 50 | Skip a nonnegative number of matches and return 1–200 at most. |
++| `sceneOnly` | false | Return just the frame and activeScene (name, path, handle, isLoaded), skipping node enumeration. |
+
+ All filters combine with AND and strings are case-sensitive. The result includes `frame`, total `matched`, `offset`, `limit`, `hasMore` and `nodes` ordered by instance ID. Each call reads a new frame, so changes between pages can move entries. A miss returns an empty list. Edit Mode and invalid paging fail with exit 20.
+
+ Nodes include scene name, path and handle, hierarchy path, instance and parent IDs, sibling index, child count, activeSelf, activeInHierarchy and components. Components report full type, Behaviour.enabled where applicable and text from UGUI Text or TMP_Text when installed. Missing scripts are marked `missing`. Activation alone does not establish visibility or hit testing. Re-query after scene transitions and never carry IDs between sessions.
+
++The local CLI command `upipe wait runtime` samples this read-only query on one connected instance. Use `--condition present` or `absent` for existence including inactive nodes. For `active`, `text`, `interactable`, `is-on`, `value` or `scene`, supply `--expected` or `--changed`. Scene waits use the active scene, including scenes without root objects. A missing node does not equal false, zero or empty text.
++
+ ### `runtime_interact`
+
+ Stateful asynchronous command for Play Mode and development Players. Supply an exact unique `path` or the live GameObject `instanceId` returned by `runtime_query`. If both are supplied they must match the same node. Target the control itself. Use an active EventSystem, InputSystemUIInputModule and an enabled, unlocked mouse on the primary display. Assign an enabled camera to Camera canvases.
+diff --git a/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs b/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs
+index 5dec020..0639860 100644
+--- a/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs
++++ b/com.unity.pipeline/Runtime/Commands/RuntimeQueryCommand.cs
+@@ -1,6 +1,7 @@
+ using System.Collections.Generic;
+ using Unity.Pipeline.Commands;
+ using UnityEngine;
++using UnityEngine.SceneManagement;
+
+ namespace Unity.Pipeline.Runtime.Commands
+ {
+@@ -17,13 +18,24 @@ namespace Unity.Pipeline.Runtime.Commands
+             [CliArg("component", "Exact simple or full component type name.")] string component = null,
+             [CliArg("includeInactive", "Include inactive nodes.")] bool includeInactive = true,
+             [CliArg("offset", "Number of matches to skip in instance ID order.")] int offset = 0,
+-            [CliArg("limit", "Maximum nodes to return (1-200).")] int limit = 50)
++            [CliArg("limit", "Maximum nodes to return (1-200).")] int limit = 50,
++            [CliArg("sceneOnly", "Read the active scene without scanning objects.")] bool sceneOnly = false)
+         {
+             if (!Application.isPlaying)
+                 return PipelineCommandResult.Fail("Enter Play Mode before querying runtime nodes.");
+             if (offset < 0 || limit < 1 || limit > 200)
+                 return PipelineCommandResult.Fail("Use offset >= 0 and limit between 1 and 200.");
+
++            if (sceneOnly)
++            {
++                var active = SceneManager.GetActiveScene();
++                return PipelineCommandResult.Succeed(new
++                {
++                    frame = Time.frameCount,
++                    activeScene = new { active.name, active.path, active.handle, active.isLoaded }
++                });
++            }
++
+             // Include persistent runtime roots without creating a probe in DontDestroyOnLoad.
+             var inactive = includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude;
+             var nodes = new List<object>(limit);
+diff --git a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
+index 9747048..48d54d9 100644
+--- a/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
++++ b/com.unity.pipeline/Tests/Runtime/RuntimeQueryCommandTests.cs
+@@ -24,6 +24,18 @@ namespace Unity.Pipeline.Tests.Runtime
+         [TearDown]
+         public void Cleanup() => Object.DestroyImmediate(root);
+
++        [Test]
++        public void SceneOnly_ReturnsActiveSceneWithoutEnumeratingNodes()
++        {
++            var result = JObject.FromObject(RuntimeQueryCommand.Query(sceneOnly: true).Value);
++            var current = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
++            Assert.AreEqual(current.handle, (int)result["activeScene"]["handle"]);
++            Assert.AreEqual(current.name, (string)result["activeScene"]["name"]);
++            Assert.AreEqual(current.path, (string)result["activeScene"]["path"]);
++            Assert.IsTrue((bool)result["activeScene"]["isLoaded"]);
++            Assert.IsNull(result["nodes"]);
++        }
++
+         [Test]
+         public void SamePath_RetainsEachIdentityAcrossPages()
+         {
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index a517a89..9915bd1 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.42",
++  "version": "0.6.0-2022.43",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

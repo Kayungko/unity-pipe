@@ -125,7 +125,7 @@ func replayableCommand(command string, detached bool) bool {
 	case "editor_status", "console", "console_status", "get_console_logs", "list_open_scenes", "wait",
 		"audit_status", "build_status", "memory_snapshot_status", "package_status",
 		"player_memory_snapshot_status", "profiler_record_status", "recompile_status",
-		"switch_build_target_status", "test_status", "wait_status":
+		"switch_build_target_status", "test_status", "wait_status", "runtime_query":
 		return true
 	default:
 		return false

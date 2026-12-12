@@ -52,10 +52,13 @@ Read a main-thread snapshot of loaded GameObjects in Play Mode or a development 
 | `component` | omitted | Exact simple or full component type name. |
 | `includeInactive` | true | Set false to require activeInHierarchy. |
 | `offset`, `limit` | 0, 50 | Skip a nonnegative number of matches and return 1–200 at most. |
+| `sceneOnly` | false | Return just the frame and activeScene (name, path, handle, isLoaded), skipping node enumeration. |
 
 All filters combine with AND and strings are case-sensitive. The result includes `frame`, total `matched`, `offset`, `limit`, `hasMore` and `nodes` ordered by instance ID. Each call reads a new frame, so changes between pages can move entries. A miss returns an empty list. Edit Mode and invalid paging fail with exit 20.
 
 Nodes include scene name, path and handle, hierarchy path, instance and parent IDs, sibling index, child count, activeSelf, activeInHierarchy and components. Components report full type, Behaviour.enabled where applicable and text from UGUI Text or TMP_Text when installed. Missing scripts are marked `missing`. Activation alone does not establish visibility or hit testing. Re-query after scene transitions and never carry IDs between sessions.
+
+The local CLI command `upipe wait runtime` samples this read-only query on one connected instance. Use `--condition present` or `absent` for existence including inactive nodes. For `active`, `text`, `interactable`, `is-on`, `value` or `scene`, supply `--expected` or `--changed`. Scene waits use the active scene, including scenes without root objects. A missing node does not equal false, zero or empty text.
 
 ### `runtime_interact`
 

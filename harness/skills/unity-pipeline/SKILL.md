@@ -136,6 +136,12 @@ With Pipeline `0.6.0-2022.41` or later discover `commands --full --query runtime
 
 Zero matches is a successful empty result. For ambiguous paths compare scene, parentId and siblingIndex before selecting an instanceId. Query direct children with parentId. After input, wait for UI processing and read activeSelf, activeInHierarchy and components[].text by instanceId on the same target. Re-discover IDs after reload. Active nodes can still be blocked. Edit Mode and invalid paging return exit 20.
 
+### Wait for a runtime condition
+
+Use CLI v0.5.3 and Pipeline `0.6.0-2022.43`. Discover `upipe schema wait runtime --json` and the target's `runtime_query`. In Play Mode use `upipe wait runtime --project-path <project> --condition text --path Canvas/Result --expected Done --timeout 10s --json`. For a development Player substitute `--player-path <player-directory>`. Node filters include exact `--path`, `--name`, `--instance-id` and optional `--scene`.
+
+Use `present` or `absent` for existence including inactive nodes. For `active`, `interactable`, `is-on`, Slider `value`, `text` or active `scene` choose `--expected` or `--changed`. Scene waits take no node filter. Start a change wait before the action or prefer an explicit expected value afterwards. Short transitions between samples can be missed. Inspect `data.last` or `error.data.last`. Exit 11 means a lost or replaced session, 20 includes ambiguity, 21 timeout, 22 cancellation. Re-check state before acting. Never replay a write to restart a wait.
+
 ### Interact with a uGUI node
 
 Discover `runtime_interact` on Pipeline `0.6.0-2022.42` or later. Use `runtime_query` to identify one live GameObject. In Play Mode try `upipe exec runtime_interact --project-path <project> --params '{"path":"Canvas/Submit","action":"click"}' --json` or choose `--player-path <player-directory>`. Use `instanceId` for ambiguous paths. Actions are Button `click`, Toggle `toggle`, Slider `slide` with `normalizedValue` (0–1), and uGUI InputField `type` with replacement `text`. Requires InputSystemUIInputModule and an enabled mouse. Never send credentials.

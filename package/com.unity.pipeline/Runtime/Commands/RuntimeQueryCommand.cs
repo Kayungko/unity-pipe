@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Unity.Pipeline.Commands;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Unity.Pipeline.Runtime.Commands
 {
@@ -17,12 +18,23 @@ namespace Unity.Pipeline.Runtime.Commands
             [CliArg("component", "Exact simple or full component type name.")] string component = null,
             [CliArg("includeInactive", "Include inactive nodes.")] bool includeInactive = true,
             [CliArg("offset", "Number of matches to skip in instance ID order.")] int offset = 0,
-            [CliArg("limit", "Maximum nodes to return (1-200).")] int limit = 50)
+            [CliArg("limit", "Maximum nodes to return (1-200).")] int limit = 50,
+            [CliArg("sceneOnly", "Read the active scene without scanning objects.")] bool sceneOnly = false)
         {
             if (!Application.isPlaying)
                 return PipelineCommandResult.Fail("Enter Play Mode before querying runtime nodes.");
             if (offset < 0 || limit < 1 || limit > 200)
                 return PipelineCommandResult.Fail("Use offset >= 0 and limit between 1 and 200.");
+
+            if (sceneOnly)
+            {
+                var active = SceneManager.GetActiveScene();
+                return PipelineCommandResult.Succeed(new
+                {
+                    frame = Time.frameCount,
+                    activeScene = new { active.name, active.path, active.handle, active.isLoaded }
+                });
+            }
 
             // Include persistent runtime roots without creating a probe in DontDestroyOnLoad.
             var inactive = includeInactive ? FindObjectsInactive.Include : FindObjectsInactive.Exclude;

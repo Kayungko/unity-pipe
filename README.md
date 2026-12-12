@@ -34,6 +34,22 @@
 
 > 📌 本仓库为**私有仓库**：下载安装包前需先获得仓库所有者的 GitHub 访问授权。
 
+## 等待运行时条件
+
+在已进入 Play Mode 的 Editor 或开发 Player 上使用 `upipe wait runtime`，显式指定 `--project-path` 或 `--player-path`。推荐配套 Pipeline `0.6.0-2022.43`。命令按约 150 ms 的间隔只读查询同一实例，匹配后返回 `data.last`，含帧号和观测值。
+
+```powershell
+upipe wait runtime --project-path $project --condition present --path "Canvas/Panel" --timeout 10s --json
+upipe wait runtime --project-path $project --condition text --instance-id -2358 --changed --timeout 10s --json
+upipe wait runtime --player-path $playerDir --condition is-on --name Sound --expected true --timeout 10s --json
+upipe wait runtime --player-path $playerDir --condition scene --expected Assets/Scenes/Main.unity --timeout 30s --json
+```
+
+- 节点用 `--path`、`--name` 或 `--instance-id` 精确匹配，可用 `--scene` 限定场景。多个条件同时生效。重名时先用 `runtime_query` 查 ID。
+- `present` 和 `absent` 检查存在性，包含未激活节点。等隐藏用 `active --expected false`。节点不存在时不会满足布尔、文本或数值条件。
+- `text`、`active`、`interactable`、`is-on`、`value`、`scene` 需指定 `--expected` 或 `--changed`。布尔值用 true / false，Slider 使用实际值，容差 0.00001。场景按当前活动场景的名称或资源路径匹配。`--changed` 从第一次有效观测开始比较，场景也比较句柄。两次采样之间的短暂变化可能漏过。
+- 初始无实例返回 10，等待中断连或实例更换返回 11，歧义或属性不支持返回 20，超时 21，Ctrl+C 取消 22。错误信封的 `error.data` 包含状态、次数和已有的最后观测。等待结束不会重放交互。
+
 ## 按节点操作 UGUI
 
 从 Pipeline `0.6.0-2022.42` 起，可在 Play Mode 或 Windows 开发 Player 调用 `runtime_interact`。先用 `runtime_query` 确认唯一目标。下例中的路径和 ID 需换成当前实例的查询结果。
