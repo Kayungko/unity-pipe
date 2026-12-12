@@ -202,7 +202,7 @@ func extractPlan(tgzPath, target string) (*pkgPlan, error) {
 			plan.Added = append(plan.Added, name)
 		} else {
 			old, rerr := os.ReadFile(dst)
-			if rerr == nil && bytesEqual(old, data) {
+			if rerr == nil && (bytesEqual(old, data) || unityExpandedImporter(name, old, data)) {
 				plan.Unchanged = append(plan.Unchanged, name)
 			} else {
 				plan.Updated = append(plan.Updated, name)
