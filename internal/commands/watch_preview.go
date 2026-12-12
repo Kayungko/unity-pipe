@@ -28,7 +28,12 @@ func liveWatchCommand(kind string) SubCommand {
 		if _, err := os.Stat(filepath.Join(rt.ProjectPath, "ProjectSettings", "ProjectVersion.txt")); err != nil {
 			return nil, usageErr("missing Unity project")
 		}
-		action, err := prepareLivePreview(*config, dir)
+		var action liveAction
+		if kind == "workflow" {
+			action, err = prepareWorkflow(*config, dir, rt.ProjectPath, false)
+		} else {
+			action, err = prepareLivePreview(*config, dir)
+		}
 		if err != nil {
 			return nil, usageErr(name + ": " + err.Error())
 		}

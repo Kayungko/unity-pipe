@@ -72,6 +72,8 @@ func describeCLI(query string) (cliSchema, error) {
 		switch sc.Name {
 		case "watch":
 			invocation = []string{"watch", "test"}
+		case "workflow":
+			invocation = []string{"workflow", "run"}
 		case "plugin":
 			invocation = []string{"plugin", "install"}
 		case "plugin-uninstall":
@@ -81,7 +83,7 @@ func describeCLI(query string) (cliSchema, error) {
 			return result, err
 		}
 	}
-	for _, sub := range []SubCommand{liveWatchCommand("preview"), waitReadyCommand(), waitOperationCommand("compile"), waitOperationCommand("build"), waitOperationCommand("operation"), testStatusCommand("wait test", true), WaitRuntimeCommand()} {
+	for _, sub := range []SubCommand{liveWatchCommand("preview"), liveWatchCommand("workflow"), waitReadyCommand(), waitOperationCommand("compile"), waitOperationCommand("build"), waitOperationCommand("operation"), testStatusCommand("wait test", true), WaitRuntimeCommand()} {
 		if err := add(sub, strings.Fields(sub.Name), false); err != nil {
 			return result, err
 		}
@@ -141,7 +143,7 @@ func describeCLICommand(sc SubCommand, invocation []string, batch bool) (cliComm
 }
 
 func requiresLiveUnity(sc SubCommand) bool {
-	if sc.Name == "watch preview" || sc.Name == "wait test" || sc.Name == "wait compile" || sc.Name == "wait build" || sc.Name == "wait operation" {
+	if sc.Name == "workflow" || sc.Name == "watch workflow" || sc.Name == "watch preview" || sc.Name == "wait test" || sc.Name == "wait compile" || sc.Name == "wait build" || sc.Name == "wait operation" {
 		return true
 	}
 	if sc.NoRuntime || sc.RequiresProjectPath() {
@@ -177,7 +179,7 @@ func requiredCLIFlag(command, flag string) bool {
 		return flag == "project-path"
 	case "run", "compile":
 		return flag == "project-path" || flag == "unity"
-	case "watch preview":
+	case "workflow", "watch workflow", "watch preview":
 		return flag == "confirm" || flag == "config" || flag == "project-path" || flag == "output-dir"
 	case "watch":
 		return flag == "project-path" || flag == "unity" || flag == "output-dir"
