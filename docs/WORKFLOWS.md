@@ -65,3 +65,13 @@ upipe workflow run --config flow.json --project-path $project --output-dir "$rep
 查看 `failedStep` 定位第一个失败步骤。编译、测试和构建分开保存提交回执和最终结果，测试另存 NUnit XML。等待被中断后，用同一条命令追加 `--resume` 跳过已完成步骤，按原 ID 接续。配置改变、回执丢失或执行中的操作序列结果未知时拒绝重放。保留报告目录原样，处理实际失败后另起一次运行。
 
 也可把 `recompile`、`test`、`build` 的 `--no-wait --json` 原始回执交给 `wait operation --from receipt.json --project-path $project --json`。超时 21 或取消 22 只结束等待。Editor 覆盖旧状态后需要人工核对，不能将最新任务的结果算在之前的提交上。
+
+### 隐藏开发包的截图
+
+操作序列报告会请求允许重渲染。单独调用时，先用 `runtime_screenshot` 读取原画面。如果隐藏窗口返回全透明空帧，且允许重新渲染场景，可显式开启回退。
+
+```powershell
+upipe --player-path $playerPath --json exec runtime_screenshot --params '{"allow_rerender":true}'
+```
+
+`$playerPath` 指向开发包所在目录。检查返回的 `data.result.source`。值为 `rerender` 时，截图来自额外渲染，不能证明某一帧曾在屏幕显示。回退支持一台全屏 Built-in 相机，或 URP 14 的一台全屏 Base 及其 Overlay 堆栈。主显示器上的活动 Overlay 必须全部归入该栈。多个 Base、未入栈的 Overlay，或需要隔离 UI 却没有空闲层时，命令失败并退出 20。原画面可读时优先使用原画面。
