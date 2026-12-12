@@ -37,6 +37,7 @@ func TestSchemaUsesLocalCommandFlags(t *testing.T) {
 		{"player-run", "player-exe", "string", "", true},
 		{"player-run", "settle-frames", "integer", 0, false},
 		{"preview-batch", "html", "boolean", false, false},
+		{"preview-batch", "reuse-player", "boolean", false, false},
 		{"run -- preview-pack", "asset", "string", "", true},
 	} {
 		option, found := schemaOption(byName[item.command], item.flag)

@@ -61,6 +61,10 @@ figcaption{margin-top:.3rem}
 <body>
 <header><h1>Unity 预览报告</h1><a href="report.json">JSON 结果</a><span class="case-status">退出码 {{.ExitCode}}</span></header>
 <main>
+{{with .Session}}
+<p>复用 Player {{.PlayerPID}} · 已发送 {{.Requests}} 项{{with .PlayerExitCode}} · 进程退出码 {{.}}{{end}}</p>
+{{if .Error}}<p class="failed">{{.Error}}</p>{{end}}
+{{end}}
 {{range .Cases}}
 <article>
 <h2>{{.ID}} <span class="case-status {{.Status}}">{{status .Status}}</span></h2>

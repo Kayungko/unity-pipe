@@ -20,8 +20,9 @@ import (
 )
 
 type previewBatchConfig struct {
-	PlayerExe string             `json:"playerExe"`
-	Cases     []previewBatchCase `json:"cases"`
+	reusePlayer bool
+	PlayerExe   string             `json:"playerExe"`
+	Cases       []previewBatchCase `json:"cases"`
 }
 
 type previewBatchCase struct {
@@ -40,6 +41,7 @@ type previewBatchCase struct {
 }
 
 type previewBatchReport struct {
+	Session    *previewSessionReport    `json:"session,omitempty"`
 	ReportPath string                   `json:"reportPath"`
 	HTMLPath   string                   `json:"htmlReportPath,omitempty"`
 	ExitCode   int                      `json:"exitCode"`
@@ -67,6 +69,7 @@ func PreviewBatchCommand() SubCommand {
 			config := fs.String("config", "", "JSON file defining a preview Player and its cases")
 			output := fs.String("output-dir", "", "new directory for images, diffs, logs and report.json")
 			html := fs.Bool("html", false, "write an offline HTML report with before, after and difference images")
+			reuse := fs.Bool("reuse-player", false, "reuse one compatible preview Player for this batch and stop it on exit")
 			attachShared(fs, rt.Opts)
 			rest, err := parseArgs(fs, args)
 			if err != nil {
@@ -92,6 +95,7 @@ func PreviewBatchCommand() SubCommand {
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			spec.reusePlayer = *reuse
 			return runPreviewBatch(ctx, spec, directory, rt.Opts.Timeout, *html)
 		},
 	}
@@ -194,12 +198,17 @@ func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory str
 	for i, item := range spec.Cases {
 		report.Cases[i] = previewBatchCaseReport{ID: item.ID, Status: "not_run", Comparisons: []previewImageDiff{}}
 	}
+	var session *previewSession
+	if spec.reusePlayer {
+		session = &previewSession{directory: directory}
+		report.Session = &session.report
+	}
 	for i, item := range spec.Cases {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || (session != nil && session.broken) {
 			break
 		}
 		row := &report.Cases[i]
-		err := runPreviewBatchCase(ctx, spec.PlayerExe, filepath.Join(directory, item.ID), budget, item, row, html)
+		err := runPreviewBatchCase(ctx, spec.PlayerExe, filepath.Join(directory, item.ID), budget, item, row, html, session)
 		code := 0
 		if err != nil {
 			result := protocol.AsUpipeError(err)
@@ -212,6 +221,17 @@ func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory str
 			report.ExitCode = protocol.ExitCommandFailed
 		}
 		row.ExitCode = &code
+	}
+	if session != nil {
+		if err := session.finish(ctx); err != nil {
+			report.Session.Error = err.Error()
+			report.ExitCode = protocol.ExitCommandFailed
+		}
+		for _, row := range report.Cases {
+			if row.Preview != nil && row.Preview.PlayerPID != 0 {
+				row.Preview.PlayerExitCode = report.Session.PlayerExitCode
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		report.ExitCode = protocol.ExitJobCancelled
@@ -250,7 +270,7 @@ func runPreviewBatch(ctx context.Context, spec previewBatchConfig, directory str
 	return report, nil
 }
 
-func runPreviewBatchCase(ctx context.Context, executable, directory string, budget time.Duration, item previewBatchCase, row *previewBatchCaseReport, html bool) error {
+func runPreviewBatchCase(ctx context.Context, executable, directory string, budget time.Duration, item previewBatchCase, row *previewBatchCaseReport, html bool, session *previewSession) error {
 	if err := os.Mkdir(directory, 0755); err != nil {
 		return err
 	}
@@ -260,7 +280,7 @@ func runPreviewBatchCase(ctx context.Context, executable, directory string, budg
 		replacement.BeforePath = filepath.Join(directory, "before.png")
 	}
 	capture, err := renderPreviewInContext(ctx, executable, item.BundleDir, image, filepath.Join(directory, "player.log"),
-		item.Width, item.Height, budget, replacement)
+		item.Width, item.Height, budget, replacement, session)
 	row.Preview = &capture
 	if err != nil {
 		return err

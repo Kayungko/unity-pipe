@@ -20,6 +20,8 @@ Pipeline 0.6.0-2022.46 describes typed enums in `x-unity-enum`. Prefer names or 
 
 With CLI v0.6.2, check optional `error.guidance.category` and `action` after branching on the exit code. For `invalid_arguments`, inspect local usage or live `help <name> --inputs`. For `unavailable`, discover commands on the selected target or check package requirements. For `command_rejected`, inspect preconditions. For `command_failed`, inspect diagnostics and read back state. For `outcome_unknown` or `error.data.outcome == "unknown"`, never replay automatically. Check the existing job, build or target state first. A failure after input injection also requires readback. Hints are advisory and never authorize a retry.
 
+CLI v0.7.0 adds `preview-batch --reuse-player` for a single manifest on Windows x64. Use a dedicated Development Player rebuilt with Pipeline 0.6.0-2022.48 or later and matching bundles. Each case gets its own screenshots. Inspect `session.playerPid`, `session.requests`, `session.playerExitCode` and the shared `session.logFile`. A per-case timeout stops reuse. Check `not_run` rows before continuing. Use default isolation for assets that change global state or require a fresh host.
+
 ## 0. Exit codes (branch on these, never parse stderr)
 
 | code | meaning |

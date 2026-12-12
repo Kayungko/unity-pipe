@@ -54,6 +54,7 @@ type previewMetadata struct {
 	ProjectGUID      string `json:"projectGuid"`
 	ReplacementKind  string `json:"replacementKind"`
 	ImageReplacement bool   `json:"imageReplacement"`
+	PreviewSession   bool   `json:"previewSession"`
 }
 
 type previewReplacement struct {
@@ -75,6 +76,7 @@ type previewResult struct {
 	LogFile         string          `json:"logFile,omitempty"`
 	Stage           string          `json:"stage"`
 	PlayerPID       int             `json:"playerPid,omitempty"`
+	SessionRequest  int             `json:"sessionRequest,omitempty"`
 	PlayerExitCode  *int            `json:"playerExitCode,omitempty"`
 	ImagePath       string          `json:"imagePath,omitempty"`
 	BeforeImagePath string          `json:"beforeImagePath,omitempty"`
@@ -151,14 +153,14 @@ func readPreviewMetadata(path string) (previewMetadata, error) {
 func renderPreview(executable, bundle, image, log string, width, height int, budget time.Duration, replacement previewReplacement) (any, error) {
 	signalled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	result, err := renderPreviewInContext(signalled, executable, bundle, image, log, width, height, budget, replacement)
+	result, err := renderPreviewInContext(signalled, executable, bundle, image, log, width, height, budget, replacement, nil)
 	if err != nil {
 		return nil, err
 	}
 	return result, nil
 }
 
-func renderPreviewInContext(parent context.Context, executable, bundle, image, log string, width, height int, budget time.Duration, replacement previewReplacement) (previewResult, error) {
+func renderPreviewInContext(parent context.Context, executable, bundle, image, log string, width, height int, budget time.Duration, replacement previewReplacement, session *previewSession) (previewResult, error) {
 	out := previewResult{Stage: "validate"}
 	failed := func(message string) (previewResult, error) {
 		e := batchErr("ScenePreviewFailed", message)
@@ -180,6 +182,10 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 	host, err := readPreviewMetadata(executable + ".scene-preview.json")
 	if err != nil {
 		return failed("could not read dedicated preview Player metadata: " + err.Error())
+	}
+	if session != nil && !host.PreviewSession {
+		session.broken = true
+		return failed("preview Player does not support --reuse-player; rebuild it with Pipeline 0.6.0-2022.48 or later")
 	}
 	pack, err := readPreviewMetadata(filepath.Join(bundle, "preview-package.json"))
 	if err != nil {
@@ -223,64 +229,75 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 		}
 		replacement.BeforePath = before
 	}
-	out.LogFile, err = reserveLog(filepath.Dir(image), log)
-	if err != nil {
-		return failed("could not reserve the Player log: " + err.Error())
-	}
-
-	staging, err := os.MkdirTemp(filepath.Dir(image), ".upipe-preview-")
-	if err != nil {
-		return failed("could not create staging directory: " + err.Error())
-	}
-	defer os.RemoveAll(staging)
-
 	if budget == 0 {
 		budget = time.Minute
 	}
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
-
+	var staging string
+	var code int
 	out.Stage = "startup"
-	imageWidth, imageHeight := strconv.Itoa(width), strconv.Itoa(height)
-	playerArgs := []string{"-batchmode", "-force-d3d11", "-logFile", out.LogFile,
-		"-screen-width", imageWidth, "-screen-height", imageHeight, "-screen-fullscreen", "0",
-		"-upipe-scene-preview", bundle, staging, imageWidth, imageHeight}
-	if replacement.Node != "" {
-		playerArgs = append(playerArgs, replacement.Node, strconv.Itoa(replacement.MaterialSlot))
-		if replacement.Image {
-			playerArgs = append(playerArgs, "image")
-			if replacement.CropToNode {
-				playerArgs = append(playerArgs, "crop")
+	if session != nil {
+		staging, err = session.capture(ctx, executable, previewSessionRequest{
+			Directory: bundle, Width: width, Height: height, Node: replacement.Node,
+			Slot: replacement.MaterialSlot, Image: replacement.Image, Crop: replacement.CropToNode,
+		}, &out)
+		if err != nil && ctx.Err() == nil {
+			return failed("preview session: " + err.Error())
+		}
+	} else {
+		out.LogFile, err = reserveLog(filepath.Dir(image), log)
+		if err != nil {
+			return failed("could not reserve the Player log: " + err.Error())
+		}
+
+		staging, err = os.MkdirTemp(filepath.Dir(image), ".upipe-preview-")
+		if err != nil {
+			return failed("could not create staging directory: " + err.Error())
+		}
+		defer os.RemoveAll(staging)
+
+		imageWidth, imageHeight := strconv.Itoa(width), strconv.Itoa(height)
+		playerArgs := []string{"-batchmode", "-force-d3d11", "-logFile", out.LogFile,
+			"-screen-width", imageWidth, "-screen-height", imageHeight, "-screen-fullscreen", "0",
+			"-upipe-scene-preview", bundle, staging, imageWidth, imageHeight}
+		if replacement.Node != "" {
+			playerArgs = append(playerArgs, replacement.Node, strconv.Itoa(replacement.MaterialSlot))
+			if replacement.Image {
+				playerArgs = append(playerArgs, "image")
+				if replacement.CropToNode {
+					playerArgs = append(playerArgs, "crop")
+				}
 			}
 		}
-	}
-	cmd := exec.Command(executable, playerArgs...)
-	cmd.Dir = staging
-	scope, err := startScopedEditor(cmd)
-	if err != nil {
-		return failed("could not start the preview Player: " + err.Error())
-	}
-	out.PlayerPID = cmd.Process.Pid
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err = <-done:
-		if closeErr := scope.close(); closeErr != nil {
-			return failed("could not release the preview Player process scope: " + closeErr.Error())
+		cmd := exec.Command(executable, playerArgs...)
+		cmd.Dir = staging
+		scope, err := startScopedEditor(cmd)
+		if err != nil {
+			return failed("could not start the preview Player: " + err.Error())
 		}
-	case <-ctx.Done():
-		if closeErr := scope.close(); closeErr != nil {
-			_ = cmd.Process.Kill()
-		}
+		out.PlayerPID = cmd.Process.Pid
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
 		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			return failed("could not reap the preview Player")
+		case err = <-done:
+			if closeErr := scope.close(); closeErr != nil {
+				return failed("could not release the preview Player process scope: " + closeErr.Error())
+			}
+		case <-ctx.Done():
+			if closeErr := scope.close(); closeErr != nil {
+				_ = cmd.Process.Kill()
+			}
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				return failed("could not reap the preview Player")
+			}
 		}
+		code = cmd.ProcessState.ExitCode()
+		out.PlayerExitCode = &code
+		out.Stage = "player"
 	}
-	code := cmd.ProcessState.ExitCode()
-	out.PlayerExitCode = &code
-	out.Stage = "player"
 	if ctx.Err() != nil {
 		e := protocol.ErrJobCancelled("preview Player cancelled")
 		if ctx.Err() == context.DeadlineExceeded {
@@ -301,9 +318,13 @@ func renderPreviewInContext(parent context.Context, executable, bundle, image, l
 		Component       string `json:"component"`
 	}
 	if readErr != nil || json.Unmarshal(data, &receipt) != nil || receipt.Stage == "" {
-		return failed("preview Player exited without a valid result; check the Player log")
+		return failed("preview Player did not return a valid result; check the Player log")
 	}
 	out.Result, out.Stage = data, receipt.Stage
+	if session != nil {
+		session.broken = receipt.Stage == "cleanup"
+		defer os.RemoveAll(staging)
+	}
 	if !receipt.Success {
 		return failed(receipt.Message)
 	}

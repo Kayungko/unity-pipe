@@ -26,6 +26,7 @@ namespace Unity.Pipeline.Preview
         public string asset;
         public string replacementKind;
         public bool imageReplacement;
+        public bool previewSession;
         public string bundle;
         public string[] dependencies;
 
@@ -110,6 +111,12 @@ namespace Unity.Pipeline.Preview
         private static void Initialize()
         {
             var args = Environment.GetCommandLineArgs();
+            var session = Array.IndexOf(args, "-upipe-preview-session");
+            if (session >= 0 && session + 1 < args.Length)
+            {
+                _ = RunSession(args[session + 1]);
+                return;
+            }
             var index = Array.IndexOf(args, "-upipe-scene-preview");
             if (index < 0 || args.Length <= index + 2)
                 return;
@@ -130,6 +137,77 @@ namespace Unity.Pipeline.Preview
         }
 
         private static async Task Run(string directory, string output, int width, int height, string node, int slot, bool image, bool crop)
+        {
+            var result = await Render(directory, output, width, height, node, slot, image, crop);
+            try
+            {
+                File.WriteAllText(Path.Combine(output, "result.json"), JsonUtility.ToJson(result));
+            }
+            finally
+            {
+                Application.Quit(result.success ? 0 : 1);
+            }
+        }
+
+        [Serializable]
+        private sealed class SessionRequest
+        {
+            public string directory = "";
+            public int width = 0;
+            public int height = 0;
+            public string node = "";
+            public int slot = 0;
+            public bool image = false;
+            public bool crop = false;
+        }
+
+        // A private directory per batch and monotonic request directories keep
+        // previous receipts and PNGs out of subsequent cases. No listener is needed.
+        private static async Task RunSession(string root)
+        {
+            var exit = 1;
+            try
+            {
+                var stop = Path.Combine(root, "stop");
+                for (var id = 1; ; id++)
+                {
+                    var output = Path.Combine(root, id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    var request = Path.Combine(output, "request.json");
+                    var idle = System.Diagnostics.Stopwatch.StartNew();
+                    while (!File.Exists(request))
+                    {
+                        if (File.Exists(stop))
+                        {
+                            exit = 0;
+                            return;
+                        }
+                        if (idle.Elapsed.TotalMinutes > 5)
+                            throw new TimeoutException("Preview session idle timeout");
+                        await Task.Delay(20);
+                    }
+                    var job = JsonUtility.FromJson<SessionRequest>(File.ReadAllText(request));
+                    var result = await Render(job.directory, output, job.width, job.height,
+                        string.IsNullOrEmpty(job.node) ? null : job.node, job.slot, job.image, job.crop);
+                    // Render has already unloaded the temporary scene and bundles.
+                    // Never reuse a host with uncertain cleanup.
+                    var temp = Path.Combine(output, "result.tmp");
+                    File.WriteAllText(temp, JsonUtility.ToJson(result));
+                    File.Move(temp, Path.Combine(output, "result.json"));
+                    if (result.stage == "cleanup")
+                        return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+            finally
+            {
+                Application.Quit(exit);
+            }
+        }
+
+        private static async Task<Result> Render(string directory, string output, int width, int height, string node, int slot, bool image, bool crop)
         {
             var pipeline = GraphicsSettings.currentRenderPipeline;
             var urp = pipeline != null &&
@@ -203,15 +281,8 @@ namespace Unity.Pipeline.Preview
                     result.stage = "cleanup";
                     result.message = ex.Message;
                 }
-                try
-                {
-                    File.WriteAllText(Path.Combine(output, "result.json"), JsonUtility.ToJson(result));
-                }
-                finally
-                {
-                    Application.Quit(result.success ? 0 : 1);
-                }
             }
+            return result;
         }
 
         private static async Task RenderPrefab(Scene scene, GameObject prefab, string output, Result result)

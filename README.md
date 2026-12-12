@@ -361,7 +361,7 @@ UGUI Image 替换可用 `preview --component image --crop-to-node` 输出节点�
 
 要审阅导入后保存的 Prefab 变更，先为原 Prefab 打包并用预览 Player 截图作基线。保存修改并重载验证后，再打一次包。用新包和原截图配置 `preview-batch --html`，即可同时保留修改前后画面和差异。
 
-指定一个已构建的 Windows 预览 Player，以及一组用该 Player 捕获的 Prefab 或场景替换。相对路径按配置文件所在目录解析。每项输出独立的截图和 Player 日志。
+指定一个已构建的 Windows 预览 Player，以及一组用该 Player 捕获的 Prefab 或场景替换。相对路径按配置文件所在目录解析。默认每项使用独立进程、截图和 Player 日志。
 
 ```json
 {
@@ -398,7 +398,19 @@ upipe preview-batch --config visual-check.json --output-dir artifacts/visual-run
 
 比较使用解码后的 8 位 RGBA 像素。任一通道差值严格大于 `channelTolerance` 才计为变化像素，默认容差和变化像素上限都是 0。两个基准都存在时分别应用阈值。差异图用洋红标出变化像素，尺寸不一致时报告 `size_mismatch`。
 
-单项失败后继续执行。每项记录其退出码，`--timeout` 按单项捕获计时。任一项失败或超出差异阈值时批次返回 `20`，取消返回 `22`，无失败返回 `0`。完整汇总写入 `report.json`，也可从 `--json` 的 `data` 或 `error.data` 读取。
+默认单项失败后继续执行。每项记录其退出码，`--timeout` 按单项捕获计时。任一项失败或超出差异阈值时批次返回 `20`，取消返回 `22`，无失败返回 `0`。完整汇总写入 `report.json`，也可从 `--json` 的 `data` 或 `error.data` 读取。
+
+#### 在一个批次内复用预览 Player
+
+CLI v0.7.0 支持 `--reuse-player`。请用 Pipeline `0.6.0-2022.48` 或更新版本重新构建专用 Windows x64 Development Player。旧 Player 在启动前会收到重建提示。
+
+```powershell
+upipe preview-batch --config visual-check.json --output-dir artifacts/session-01 --reuse-player --html --json
+```
+
+例如把同一个 Prefab 修改前、修改后、修改前的三个包目录依次填入 `cases[].bundleDir`，每项使用不同的 `id`。首项启动 Player，各项串行加载并释放预览场景及资源包，批次结束后退出。各项仍独立保存图片，`session` 记录共享日志、PID、请求数和进程退出码，`cases[].preview.sessionRequest` 从 1 开始。
+
+缺少依赖等单项错误在资源清理成功后可继续。超时项返回 `21`，批次返回 `20`。超时、取消、进程失联或资源清理失败会结束会话，剩余项标为 `not_run`，不会自动重发。首项超时预算包含进程启动。进程内的静态变量、常驻对象和宿主动画时间会延续，需要完全隔离的用例请保留默认模式。
 
 ## 快速开始
 

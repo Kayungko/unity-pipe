@@ -5,10 +5,68 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Kayungko/unity-pipe/internal/protocol"
 )
+
+func TestPreviewSessionRequiresAdvertisedSupport(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "Legacy.exe")
+	metadata := []byte(`{"schema":1,"target":"StandaloneWindows64","unityVersion":"2022.3.23f1","projectGuid":"example"}`)
+	if err := os.WriteFile(exe+".scene-preview.json", metadata, 0600); err != nil {
+		t.Fatal(err)
+	}
+	spec := previewBatchConfig{reusePlayer: true, PlayerExe: exe, Cases: []previewBatchCase{
+		{ID: "first", BundleDir: dir}, {ID: "second", BundleDir: dir},
+	}}
+	_, err := runPreviewBatch(context.Background(), spec, dir, time.Second, false)
+	failure := protocol.AsUpipeError(err)
+	if failure == nil || failure.Code != protocol.ExitCommandFailed {
+		t.Fatalf("legacy host: %v", err)
+	}
+	report := failure.Data.(previewBatchReport)
+	if report.Session == nil || report.Session.PlayerPID != 0 || report.Session.Requests != 0 ||
+		!strings.Contains(report.Cases[0].Message, "--reuse-player") || report.Cases[1].Status != "not_run" {
+		t.Fatalf("legacy Player must not launch: %+v", report)
+	}
+}
+
+func TestPreviewSessionDoesNotReadPreviousReceipt(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "1"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "1", "result.json"), []byte(`{"success":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := previewSession{root: root, player: &batchEditor{done: make(chan struct{})}, report: previewSessionReport{Requests: 1, PlayerPID: 17}}
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	var result previewResult
+	job := previewSessionRequest{Directory: "bundle-B", Width: 512, Height: 256, Node: "/Target", Image: true, Crop: true}
+	_, err := s.capture(ctx, "", job, &result)
+	if err != context.DeadlineExceeded || !s.broken || result.SessionRequest != 2 || result.PlayerPID != 17 {
+		t.Fatalf("stale result or replay: %+v %v", result, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "2", "request.json"))
+	var sent previewSessionRequest
+	if err != nil || json.Unmarshal(raw, &sent) != nil || sent != job {
+		t.Fatalf("request: %s %v", raw, err)
+	}
+}
+
+func TestPreviewSessionStopsOnPlayerExit(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	s := previewSession{root: t.TempDir(), player: &batchEditor{done: done}}
+	_, err := s.capture(context.Background(), "", previewSessionRequest{}, &previewResult{})
+	if err == nil || !s.broken || s.report.Requests != 0 {
+		t.Fatalf("dead Player: %v", err)
+	}
+}
 
 func TestPreviewBatchPreflightAndCancellationReport(t *testing.T) {
 	dir := t.TempDir()

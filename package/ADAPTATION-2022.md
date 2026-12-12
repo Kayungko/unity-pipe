@@ -2,7 +2,7 @@
 
 上游基线：`com.unity.pipeline` **0.6.0-exp.1**（Unity Registry tgz，upstream revision `27af91a943315a5702ac7679241399b649d6a20d`），官方要求 Unity 6.0+。扫描证据：`.tmpfiles/upstream-0.6-scan/`（registry `dist-tags.latest` = 0.6.0-exp.1，2026-09-02）。
 
-本仓库 vendored 版本为 **0.6.0-2022.47**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
+本仓库 vendored 版本为 **0.6.0-2022.48**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
 
 版本命名依据：SemVer 比较预发布版本时，纯数字标识符的优先级低于非数字标识符。`2022.2` 低于 `exp.1`。适配包通过 `pkg-install` 写入工程的 `Packages/com.unity.pipeline/`，UPM 使用这个 embedded 包。
 
@@ -59,6 +59,7 @@
 | 内置命令效果 | `patches/0050-command-effects.patch` | 为 Unity 2022 的内置命令显式声明 Effect，服务端在分组和分页前按 effect 筛选并回显 | 核对 Editor 和 IL2CPP 目录、旧包、项目自定义命令、标签树及原参数 |
 | 参数发现 | `patches/0051-input-discovery.patch` | 公开枚举底层值、Flags、字符串选项和序列化字段索引 | 核对嵌套参数、数字绑定、无效输入和旧版帮助 |
 | 命令失败诊断 | `patches/0052-command-failures.patch` | 参数、查找和执行失败增加独立错误码，保留已声明的命令失败数据 | 核对同步与异步失败、旧 CLI 及失去回包后的状态回读 |
+| 连续预览 | `patches/0053-preview-session.patch` | 专用 Player 声明 previewSession 能力，逐项加载、卸载并原子写入结果 | 核对同 PID 的 A→B→A、失败恢复、超时与退出回收 |
 
 守门：根级 `patches_sync_test.go` 断言「upstream+patches 与 vendored 树的实际差异文件集合」完全登记在 patch 链中——改了 vendored 而不重新生成快照会 fail build（对齐 `recipes_sync_test.go` 的治理模式）。
 
