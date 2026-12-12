@@ -64,6 +64,8 @@ upipe workflow run --config flow.json --project-path $project --output-dir "$rep
 
 查看 `failedStep` 定位第一个失败步骤。编译、测试和构建分开保存提交回执和最终结果，测试另存 NUnit XML。等待被中断后，用同一条命令追加 `--resume` 跳过已完成步骤，按原 ID 接续。配置改变、回执丢失或执行中的操作序列结果未知时拒绝重放。保留报告目录原样，处理实际失败后另起一次运行。
 
+构建结束后先检查退出码。Unity 2022 偶尔会在 `result=Succeeded` 的报告中同时记录错误。此时只要 `totalErrors` 大于 0 或 `errors` 列表非空，`build` 和两种等待命令都返回 20，原始报告保存在 `error.data`，工作流中对应 `error.data.cause`。仅有警告时可继续。用 `--resume` 重新检查同一份构建回执不会重发构建。
+
 也可把 `recompile`、`test`、`build` 的 `--no-wait --json` 原始回执交给 `wait operation --from receipt.json --project-path $project --json`。超时 21 或取消 22 只结束等待。Editor 覆盖旧状态后需要人工核对，不能将最新任务的结果算在之前的提交上。
 
 ### 隐藏开发包的截图
