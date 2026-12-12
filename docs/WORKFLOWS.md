@@ -77,3 +77,25 @@ upipe --player-path $playerPath --json exec runtime_screenshot --params '{"allow
 ```
 
 `$playerPath` 指向开发包所在目录。检查返回的 `data.result.source`。值为 `rerender` 时，截图来自额外渲染，不能证明某一帧曾在屏幕显示。回退支持一台全屏 Built-in 相机，或 URP 14 的一台全屏 Base 及其 Overlay 堆栈。主显示器上的活动 Overlay 必须全部归入该栈。多个 Base、未入栈的 Overlay，或需要隔离 UI 却没有空闲层时，命令失败并退出 20。原画面可读时优先使用原画面。
+
+## Editor Play Mode 方法热更
+
+先在目标工程的 Edit Mode 执行以下只读检查。用 `commands --full` 确认当前包提供 `reload_file`、`reload_file_editor_interpreter` 和运行时设置命令。
+
+```powershell
+upipe --project-path $project --json exec get_runtime_pipeline_settings
+```
+
+检查 `data.result.values.enableInBuilds`。Unity 2022.3.23f1 配合 Pipeline `0.6.0-2022.55` 时，Play Mode 也依赖这个开关创建运行时驱动并注册热更方法。缺省值为 false。即使 `autoStart=true`，此时也可能出现源文件编译成功、方法仍执行旧逻辑的情况。
+
+仅在允许修改设置的开发工程中启用。下面的示例适用于默认关闭运行时 Pipeline 的隔离工程，保留其他设置。它允许创建驱动，同时关闭运行时服务器自动启动。需要自动连接 Player 的工程请保留原有 `autoStart` 值。先记下原值，再预检和确认，最后回读。
+
+```powershell
+upipe --project-path $project --json exec set_runtime_pipeline_settings --params '{"settings":{"enableInBuilds":true,"autoStart":false},"dry_run":true}'
+upipe --project-path $project --json exec set_runtime_pipeline_settings --params '{"settings":{"enableInBuilds":true,"autoStart":false},"confirm":true}'
+upipe --project-path $project --json exec get_runtime_pipeline_settings
+```
+
+进入新的 Play Mode 会话，在已编译的 `[HotReload]` 方法上仅修改方法体。调用 `reload_file` 或 `reload_file_editor_interpreter`，传入工程相对路径 `filename`。同时检查退出码、`data.result.success` 和真实运行值。若外层成功但内层返回 `No Methods Applied`，检查设置、Play Mode 和方法注册。签名变化被拒绝后应保留上一次生效的行为。回滚时恢复原始源码并再次应用，回读确认。
+
+该设置会影响后续构建。若只为本次验证临时启用，退出自己启动的 Play Mode 后，在 Edit Mode 恢复原值并回读。不要自动改动正在使用的工程。
