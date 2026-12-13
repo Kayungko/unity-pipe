@@ -14,6 +14,10 @@ func reservePlayerDirectory(string) (func(), error) {
 	return nil, errors.New("Player launch requires Windows x64")
 }
 
+func startScreenPlayer(path, dir string) (*batchEditor, error) {
+	return nil, os.ErrInvalid
+}
+
 func startScopedEditor(cmd *exec.Cmd) (editorScope, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {

@@ -19,6 +19,7 @@ type workflowStep struct {
 	File      string `json:"file,omitempty"`
 	Filter    string `json:"filter,omitempty"`
 	PlayerExe string `json:"playerExe,omitempty"`
+	Capture   string `json:"capture,omitempty"`
 	command   SubCommand
 	args      []string
 	action    liveAction
@@ -90,6 +91,9 @@ func prepareWorkflow(config, output, project string, resume bool) (liveAction, e
 		if (s.Op == "build" || s.Op == "preview") != (s.Config != "") || (s.Op == "sequence") != (s.File != "") || s.Op != "test" && s.Filter != "" || s.PlayerExe != "" && s.Op != "player-run" && s.Op != "sequence" {
 			return nil, fmt.Errorf("invalid fields for step %d (%s)", i+1, s.Op)
 		}
+		if s.Capture != "" && (s.Op != "sequence" || s.Capture != "screen") {
+			return nil, fmt.Errorf("step %d: capture must be screen and requires sequence", i+1)
+		}
 		switch s.Op {
 		case "compile":
 			s.command = RecompileCommand()
@@ -152,7 +156,7 @@ func prepareWorkflow(config, output, project string, resume bool) (liveAction, e
 				}
 				hash.Write(raw)
 				s.action = func(ctx context.Context, rt *Runtime, dir string) (any, error) {
-					return runPlayerSequence(ctx, rt, dir, exe, plan)
+					return runPlayerSequence(ctx, rt, dir, exe, plan, s.Capture == "screen")
 				}
 			}
 		default:

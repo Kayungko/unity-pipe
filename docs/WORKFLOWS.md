@@ -80,6 +80,8 @@ URP 14 回归时，用一台 Base 相机渲染目标作为基线，再用 Base +
 
 `dev` 引用工程 `.upipe/builds.json` 的 Windows Development 配置。后两步各启动一次 IL2CPP 开发包，分别验证启动截图和操作序列。也可以省略构建，在对应步骤填写 `playerExe`。操作序列沿用 `sequence` 的 version 1 格式，要求已开启运行时 Pipeline。
 
+从 v0.9.3 起，若每一步都要验证实际合成画面，在 Windows x64 上将序列步骤写为 `{"op":"sequence","file":"steps.json","playerExe":"Build/Probe.exe","capture":"screen"}`。CLI 在独立的 Windows 桌面启动正常渲染的 640×480 窗口，不切换当前桌面。需要有图形设备并允许创建桌面。每步在 `report/report.json` 记录 PNG、帧号和 `source=screen`。取不到原帧时停止后续步骤，已执行的操作仍计入 `completed`，勿直接重放。省略 `capture` 保留批处理模式，截图可能标为 `rerender`。此选项仅用于工作流新启动的 Player。
+
 ```powershell
 upipe workflow run --config flow.json --project-path $project --output-dir "$reports/run1" --confirm --timeout 15m --json
 ```

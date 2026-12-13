@@ -35,16 +35,17 @@ type archivedStep struct {
 }
 
 type sequenceArchive struct {
-	summary    sequenceReport
-	cursor     int64
-	session    string
-	Target     string         `json:"target"`
-	Status     string         `json:"status"`
-	ExitCode   int            `json:"exitCode"`
-	Completed  int            `json:"completed"`
-	FailedStep int            `json:"failedStep,omitempty"`
-	Message    string         `json:"message,omitempty"`
-	Steps      []archivedStep `json:"steps"`
+	requireScreen bool
+	summary       sequenceReport
+	cursor        int64
+	session       string
+	Target        string         `json:"target"`
+	Status        string         `json:"status"`
+	ExitCode      int            `json:"exitCode"`
+	Completed     int            `json:"completed"`
+	FailedStep    int            `json:"failedStep,omitempty"`
+	Message       string         `json:"message,omitempty"`
+	Steps         []archivedStep `json:"steps"`
 }
 
 func newSequenceArchive(directory string, player bool) (*sequenceArchive, error) {
@@ -104,7 +105,7 @@ func (a *sequenceArchive) screenshot(ctx context.Context, s *runtimeSession, ste
 		params["source"] = "screen"
 		params["width"], params["height"] = 0, 0
 		params["require_fresh_frame"] = true
-	} else {
+	} else if !a.requireScreen {
 		params["allow_rerender"] = true
 	}
 	reply, err := s.exec(ctx, command, params)
@@ -121,6 +122,9 @@ func (a *sequenceArchive) screenshot(ctx context.Context, s *runtimeSession, ste
 	}
 	if a.Target == "Editor" && (capture.FrameStatus != "fresh" || capture.Source != "screen") {
 		return fmt.Errorf("no fresh composited Game view")
+	}
+	if a.requireScreen && capture.Source != "screen" {
+		return fmt.Errorf("required a composited Player screen")
 	}
 	if capture.Source != "screen" && capture.Source != "rerender" {
 		return fmt.Errorf("unrecognized screenshot source")

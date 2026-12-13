@@ -31,10 +31,10 @@ type editorJobLimits struct {
 	PeakProcess, PeakJob     uintptr
 }
 
-func startScopedEditor(cmd *exec.Cmd) (editorScope, error) {
+func newUnityJob() (uintptr, editorScope, error) {
 	handle, _, callErr := createEditorJob.Call(0, 0)
 	if handle == 0 {
-		return editorScope{}, fmt.Errorf("create Editor job object: %w", callErr)
+		return 0, editorScope{}, fmt.Errorf("create Editor job object: %w", callErr)
 	}
 	closeJob := func() error { return syscall.CloseHandle(syscall.Handle(handle)) }
 	const extendedLimitsClass = 9
@@ -43,29 +43,9 @@ func startScopedEditor(cmd *exec.Cmd) (editorScope, error) {
 	ok, _, callErr := configureEditorJob.Call(handle, extendedLimitsClass, uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits))
 	if ok == 0 {
 		_ = closeJob()
-		return editorScope{}, fmt.Errorf("configure Editor job object: %w", callErr)
+		return 0, editorScope{}, fmt.Errorf("configure Editor job object: %w", callErr)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
-	if err := cmd.Start(); err != nil {
-		_ = closeJob()
-		return editorScope{}, err
-	}
-	const processSetQuota = 0x0100
-	process, err := syscall.OpenProcess(syscall.PROCESS_TERMINATE|processSetQuota, false, uint32(cmd.Process.Pid))
-	if err == nil {
-		ok, _, callErr = assignEditorJob.Call(handle, uintptr(process))
-		_ = syscall.CloseHandle(process)
-		if ok == 0 {
-			err = callErr
-		}
-	}
-	if err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		_ = closeJob()
-		return editorScope{}, fmt.Errorf("assign Unity process to its job object: %w", err)
-	}
-	return editorScope{
+	return handle, editorScope{
 		close: closeJob,
 		detach: func() error {
 			// A successful open leaves Unity and its children running after upipe exits.
@@ -77,6 +57,34 @@ func startScopedEditor(cmd *exec.Cmd) (editorScope, error) {
 			return closeJob()
 		},
 	}, nil
+}
+
+func startScopedEditor(cmd *exec.Cmd) (editorScope, error) {
+	handle, scope, err := newUnityJob()
+	if err != nil {
+		return editorScope{}, err
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
+	if err := cmd.Start(); err != nil {
+		_ = scope.close()
+		return editorScope{}, err
+	}
+	const processSetQuota = 0x0100
+	process, err := syscall.OpenProcess(syscall.PROCESS_TERMINATE|processSetQuota, false, uint32(cmd.Process.Pid))
+	if err == nil {
+		ok, _, callErr := assignEditorJob.Call(handle, uintptr(process))
+		_ = syscall.CloseHandle(process)
+		if ok == 0 {
+			err = callErr
+		}
+	}
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = scope.close()
+		return editorScope{}, fmt.Errorf("assign Unity process to its job object: %w", err)
+	}
+	return scope, nil
 }
 
 func tryEditorFileLock(path string, create bool) (func() error, bool, error) {

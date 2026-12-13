@@ -39,7 +39,7 @@ func TestWorkflowRecoveryNeverRepeatsUnacknowledgedWork(t *testing.T) {
 func TestWorkflowPreflight(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "flow.json")
-	for _, bad := range []string{`{"op":"exec"}`, `{"op":"test","file":"a"}`, `{"op":"sequence","file":"missing"}`, `{"op":"player-run"}`} {
+	for _, bad := range []string{`{"op":"compile","capture":"screen"}`, `{"op":"exec"}`, `{"op":"test","file":"a"}`, `{"op":"sequence","file":"missing"}`, `{"op":"player-run"}`} {
 		if err := os.WriteFile(file, []byte(`{"version":1,"steps":[{"op":"compile"},`+bad+`]}`), 0600); err != nil {
 			t.Fatal(err)
 		}

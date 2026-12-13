@@ -256,6 +256,20 @@ func executeSequence(ctx context.Context, client *protocol.PipelineClient, plan 
 		out.Completed++
 		if archive != nil {
 			archive.collect(ctx, &session, report, step, time.Since(started))
+			// The action already ran. Stop before the next action, but keep its
+			// completion in the report so a failed capture cannot imply safe replay.
+			if archive.requireScreen && archive.Steps[len(archive.Steps)-1].Image == "" {
+				failure := batchErr("PlayerCaptureFailed", fmt.Sprintf("step %d completed without the required Player screen", report.Index))
+				if ctx.Err() != nil {
+					failure = protocol.AsUpipeError(buildRunPlayerContextError(ctx.Err()))
+				}
+				failure.Retryable = false
+				out.Status = "failed"
+				out.FailedStep = report.Index
+				archive.finish(out, failure.Message, failure.Code)
+				failure.Data = out
+				return out, failure
+			}
 		}
 	}
 	if archive != nil {
