@@ -36,7 +36,7 @@
 
 ## 运行自动化操作序列
 
-CLI v0.5.4 复用 Pipeline `0.6.0-2022.43`。先用 `runtime_query` 确认目标，再将[示例文件](examples/runtime/sequence.json)中的控件路径与预期值换成当前工程的实际值。选择一个目标运行。
+CLI v0.5.4 复用 Pipeline `0.6.0-2022.43`。先用 `runtime_query` 确认目标，再将[示例文件](examples/runtime/sequence.json)中的控件路径与预期值换成当前工程的实际值。选择一个目标运行。v0.9.3 新增 [Player 原帧像素断言](docs/WORKFLOWS.md)，可在点击、输入和切换场景后核对画面。
 
 ```powershell
 upipe sequence --project-path $project --file .\steps.json --timeout 30s --json

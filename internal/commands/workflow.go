@@ -154,6 +154,9 @@ func prepareWorkflow(config, output, project string, resume bool) (liveAction, e
 				if err != nil {
 					return nil, err
 				}
+				if err := validatePixelTarget(plan, s.Capture == "screen"); err != nil {
+					return nil, err
+				}
 				hash.Write(raw)
 				s.action = func(ctx context.Context, rt *Runtime, dir string) (any, error) {
 					return runPlayerSequence(ctx, rt, dir, exe, plan, s.Capture == "screen")

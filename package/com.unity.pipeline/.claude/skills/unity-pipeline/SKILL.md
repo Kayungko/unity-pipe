@@ -214,11 +214,13 @@ With CLI v0.5.4 and Pipeline `0.6.0-2022.43`, check `upipe schema sequence --jso
 
 Use exact unique targets. Query aliases bind only within the run. Interactions also accept `toggle` and `slide` with numeric `normalizedValue`. Use native JSON booleans and numbers for expected states. Assert samples once. Wait polls within the sequence deadline. Never include credentials. On failure read `error.data.failedStep` (1-based), `completed`, and `steps`. An unknown outcome may have changed the app. Do not replay a failed sequence automatically. Inspect live state before deciding what remains.
 
+For CLI v0.9.3, assert a Player screen pixel with `{"op":"assert","condition":"pixel","x":64,"y":250,"expected":"#49E0A8","tolerance":2}`. Use `--player-path` or a workflow sequence with `"capture":"screen"`. Coordinates start at the PNG top left. Compare each RGB channel within tolerance (0–255, default 0). Wait for scene or UI state first. Mismatch stops at that step with exit 20. Read actual, expected and frame in the step result. With reporting, the archived PNG is the frame checked.
+
 ### Archive a sequence
 
 With CLI v0.5.5 and Pipeline `0.6.0-2022.44`, add `--report-dir <new-directory>` to a sequence. Check for `console` and either Editor `capture_game_view` or Player `runtime_screenshot`. Allow time for per-step capture. Copy the entire output folder to review `index.html` offline or parse `report.json`. Treat screenshots, inputs and logs as sensitive.
 
-Branch on the original exit code. Inspect `data.report` or `error.data.report` for `status: partial` and warnings. Missing evidence never authorizes a retry. Player images with `source: rerender` reconstruct an empty buffer using one full-screen Built-in camera or, from Pipeline `0.6.0-2022.54`, a single URP Base camera with its Overlay stack. Explicit `allow_rerender: true` permits temporary Canvas bindings and layer changes. The sequence report requests this fallback. Multiple active Base cameras or unowned Overlays are rejected. This can invoke rendering callbacks. Only `source: screen` records the displayed frame.
+Branch on the original exit code. Inspect `data.report` or `error.data.report` for `status: partial` and warnings. Missing evidence never authorizes a retry. Player images with `source: rerender` reconstruct an empty buffer using one full-screen Built-in camera or, from Pipeline `0.6.0-2022.54`, a single URP Base camera with its Overlay stack. Explicit `allow_rerender: true` permits temporary Canvas bindings and layer changes. Default Player reports allow this fallback except for pixel assertions and strict screen workflows. Multiple active Base cameras or unowned Overlays are rejected. This can invoke rendering callbacks. Only `source: screen` records the displayed frame.
 
 ### Wait for a runtime condition
 

@@ -21,7 +21,7 @@ import (
 func SequenceCommand() SubCommand {
 	return SubCommand{Name: "sequence", Synopsis: "run a JSON sequence once on --project-path or --player-path, stopping at the first failure", Run: func(rt *Runtime, args []string) (any, error) {
 		fs := newFlagSet("upipe sequence")
-		file := fs.String("file", "", "version 1 JSON file with query, click, type, toggle, slide, wait and assert steps")
+		file := fs.String("file", "", "version 1 JSON file with query, click, type, toggle, slide, wait and assert steps (pixel requires a Player screen)")
 		directory := fs.String("report-dir", "", "new directory for offline HTML, step results, screenshots and console logs")
 		attachShared(fs, rt.Opts)
 		rest, err := parseArgs(fs, args)
@@ -37,6 +37,9 @@ func SequenceCommand() SubCommand {
 		}
 		plan, err := parseSequence(raw)
 		if err != nil {
+			return nil, err
+		}
+		if err := validatePixelTarget(plan, rt.Opts.PlayerPath != ""); err != nil {
 			return nil, err
 		}
 		budget := rt.Opts.Timeout
@@ -59,6 +62,10 @@ func SequenceCommand() SubCommand {
 }
 
 type sequenceStep struct {
+	X          *int `json:"x"`
+	Y          *int `json:"y"`
+	Tolerance  *int `json:"tolerance"`
+	rgb        [3]byte
 	Op         string   `json:"op"`
 	Path       string   `json:"path"`
 	Name       string   `json:"name"`
@@ -154,6 +161,12 @@ func (s *sequenceStep) prepare(raw json.RawMessage, aliases map[string]bool) err
 	if s.InstanceID < math.MinInt32 || s.InstanceID > math.MaxInt32 {
 		return fmt.Errorf("invalid instanceId")
 	}
+	if s.Condition == "pixel" {
+		return s.preparePixel()
+	}
+	if s.X != nil || s.Y != nil || s.Tolerance != nil {
+		return fmt.Errorf("x, y and tolerance require a pixel assertion")
+	}
 	if check && s.Condition == "scene" {
 		if s.Path != "" || s.Name != "" || s.Scene != "" || s.InstanceID != 0 || s.Ref != "" {
 			return fmt.Errorf("scene condition takes no node filters")
@@ -223,7 +236,13 @@ func executeSequence(ctx context.Context, client *protocol.PipelineClient, plan 
 			stepCtx, cancel = context.WithTimeout(ctx, step.budget)
 		}
 		started := time.Now()
-		err := step.run(stepCtx, &session, ids, &report)
+		var frame *sequenceCapture
+		var err error
+		if step.Condition == "pixel" {
+			frame, err = step.assertPixel(stepCtx, &session, &report)
+		} else {
+			err = step.run(stepCtx, &session, ids, &report)
+		}
 		if cancel != nil {
 			cancel()
 		}
@@ -246,7 +265,7 @@ func executeSequence(ctx context.Context, client *protocol.PipelineClient, plan 
 			// Re-running the entire file could duplicate earlier writes.
 			failure.Retryable = false
 			if archive != nil {
-				archive.collect(ctx, &session, report, step, time.Since(started))
+				archive.collect(ctx, &session, report, step, time.Since(started), frame)
 				archive.finish(out, failure.Message, failure.Code)
 			}
 			failure.Data = out
@@ -255,7 +274,7 @@ func executeSequence(ctx context.Context, client *protocol.PipelineClient, plan 
 		out.Steps = append(out.Steps, report)
 		out.Completed++
 		if archive != nil {
-			archive.collect(ctx, &session, report, step, time.Since(started))
+			archive.collect(ctx, &session, report, step, time.Since(started), frame)
 			// The action already ran. Stop before the next action, but keep its
 			// completion in the report so a failed capture cannot imply safe replay.
 			if archive.requireScreen && archive.Steps[len(archive.Steps)-1].Image == "" {
