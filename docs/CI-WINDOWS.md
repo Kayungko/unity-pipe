@@ -27,6 +27,8 @@ pwsh -File ./scripts/run-unity-ci.ps1 -Upipe 'C:/Tools/upipe.exe' `
 
 启用 `capture_player`（脚本参数 `-CapturePlayer`）并保持 `build` 开启，可在构建通过后启动该次 Windows IL2CPP Development Player。项目的 Standalone 脚本后端需为 IL2CPP，Runner 需能用 Direct3D 11 渲染。使用 CLI v0.4.6 或更高版本，构建需包含 Pipeline 启动截图功能。填写目标场景或等待帧数时，构建需包含 Pipeline `0.6.0-2022.33` 或更高版本。
 
+启动截图通过 `Camera.main` 渲染。目标场景在等待结束时需要有启用的相机，所在对象必须激活并设置 `MainCamera` 标签。只把对象命名为 MainCamera 不会设置标签。若测试和构建成功、Player 返回 20，先查 `reports/player-startup/player.log`。看到 `needs a camera tagged MainCamera` 时，检查目标场景的相机标签及启用时间。在 `player.json` 核对场景、就绪帧、实际帧和进程退出码。此截图用于验证启动后的相机画面。检查屏幕合成结果时，使用[工作流的屏幕采集](WORKFLOWS.md)。
+
 ```powershell
 & ./scripts/run-unity-ci.ps1 -Upipe 'C:/Tools/upipe.exe' `
   -Unity 'C:/Unity/Editor/Unity.exe' -ProjectPath './Game' `

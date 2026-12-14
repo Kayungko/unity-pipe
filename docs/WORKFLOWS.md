@@ -139,6 +139,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath $html
 
 接收端只复制 HTML 到另一台机器的空目录，核对文件 SHA256。断网后用浏览器打开，记录系统和浏览器版本、步骤数、原退出码与图片数量。点击失败步骤，检查原因、帧号、截图来源和展开后的 PNG 摘要。点击图片可切换显示高度。对比一份成功报告和一份失败报告，记录超时、取消时缺图提示。单机换目录或换浏览器的结果单独记录。
 
+仓库的 [Offline report handoff](../.github/workflows/report-handoff.yml) 用独立的 Windows 与 Linux 托管 Runner 验证传输。Windows 生成四份合成报告和摘要，Linux 在独立目录用断网 Chrome 检查每一步、PNG 字节、错误定位和实际像素。查看 `offline-browser-evidence` 中的 `verified.json` 与四张截图。公开工作流只使用生成的测试数据。真实项目报告需先审查内容并使用获授权的私有渠道。
+
 ### 隐藏开发包的截图
 
 操作序列报告会请求允许重渲染。单独调用时，先用 `runtime_screenshot` 读取原画面。如果隐藏窗口返回全透明空帧，且允许重新渲染场景，可显式开启回退。
