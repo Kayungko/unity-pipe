@@ -10,7 +10,7 @@
 $project = 'D:\Unity\Example'
 $skills = Join-Path $HOME '.codex/skills'
 $cli = (Resolve-Path ./upipe.exe).Path
-$archive = (Resolve-Path ./com.unity.pipeline-0.6.0-2022.57.tgz).Path
+$archive = (Resolve-Path ./com.unity.pipeline-0.6.0-2022.58.tgz).Path
 $manifest = Get-Content ./SHA256SUMS
 foreach ($file in $cli, $archive) {
     $expected = "$((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash)  $(Split-Path $file -Leaf)"

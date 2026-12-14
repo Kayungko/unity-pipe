@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
@@ -94,6 +95,49 @@ func TestCompileWaitsForNewDomainBeforeReturning(t *testing.T) {
 	_, err := RecompileCommand().Run(rt, nil)
 	if err != nil || tr.calls != 8 {
 		t.Fatalf("err=%v calls=%d", err, tr.calls)
+	}
+}
+
+func TestStrictWarningWaitsForReloadButCompilerErrorDoesNot(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		errors    string
+		wantCalls int
+	}{
+		{"warning", "[]", 9},
+		{"compiler error and warning", `["CS0103"]`, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := t.TempDir()
+			before := protocol.InstanceDescriptor{ProjectPath: project, Pid: os.Getpid(), Mode: "editor", Port: 7801, EvalToken: "fixture", StartedAt: time.Now()}
+			ready := execResp(`{"phase":"ready","editorState":{"codeLoadCount":2}}`)
+			detail := `{"status":"completed","runId":"r","failed":true,"errors":` + tc.errors + `,"warnings":[{"code":"CS1030"}]}`
+			tr := &scriptedExecTransport{steps: []protocol.Response{
+				execResp(`{"commands":[{"name":"recompile","parameters":[{"name":"strict"}]}]}`),
+				execResp(`{"success":true,"result":{"status":"triggered","runId":"r"}}`),
+				execResp(`{"success":true,"result":` + detail + `}`),
+				ready, ready, ready, ready, execResp(`{"success":true,"result":{"status":"matched"}}`), ready,
+			}}
+			rt := newRecompileRuntime(tr)
+			rt.Opts.Timeout = 4 * time.Second
+			rt.ProjectPath = project
+			rt.Client.Source = func() (*protocol.InstanceDescriptor, error) {
+				d := before
+				if tr.calls >= 5 {
+					d.StartedAt = d.StartedAt.Add(time.Second)
+				}
+				return &d, nil
+			}
+			got, err := RecompileCommand().Run(rt, []string{"--strict"})
+			if got != nil || err == nil || tr.calls != tc.wantCalls {
+				t.Fatalf("got=%v err=%v calls=%d, want command failure after %d calls", got, err, tr.calls, tc.wantCalls)
+			}
+			failure := protocol.AsUpipeError(err)
+			data, ok := failure.Data.(json.RawMessage)
+			if failure.Code != protocol.ExitCommandFailed || !ok || string(data) != detail {
+				t.Fatalf("lost compiler diagnostics: %+v", failure)
+			}
+		})
 	}
 }
 

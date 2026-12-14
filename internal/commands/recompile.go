@@ -65,26 +65,32 @@ func RecompileCommand() SubCommand {
 				budget = options.DefaultTimeout
 			}
 			deadline := time.Now().Add(budget)
-			result, err := rt.waitCompile(id, *strict)
-			// Unity publishes completed in compilationFinished, before unloading
-			// the old domain. Do not let the next command hit that dying listener.
-			if err != nil {
-				return nil, err
+			result, compileErr := rt.waitCompile(id, *strict)
+			// Unity publishes completed before unloading the old domain. A strict
+			// warning fails the check but still produces assemblies and reloads.
+			if id != "" && before != nil && !before.StartedAt.IsZero() && result["status"] == "completed" {
+				parent := rt.Client.Context
+				if parent == nil {
+					parent = context.Background()
+				}
+				ctx, cancel := context.WithDeadline(parent, deadline)
+				defer cancel()
+				_, readyErr := waitEditorGeneration(ctx, rt, -1, before)
+				if readyErr != nil {
+					if compileErr != nil {
+						// Preserve the known warning result and its original JSON diagnostics.
+						failure := *protocol.AsUpipeError(compileErr)
+						failure.Message += " (Editor readiness not confirmed: " + readyErr.Error() + ")"
+						return nil, &failure
+					}
+					failure := *protocol.AsUpipeError(readyErr)
+					failure.Data = map[string]any{"operation": "compile", "id": id, "compilation": result, "readiness": failure.Data}
+					failure.Retryable = false
+					return nil, &failure
+				}
 			}
-			if id == "" || before == nil || before.StartedAt.IsZero() || result["status"] != "completed" {
-				return result, err
-			}
-			parent := rt.Client.Context
-			if parent == nil {
-				parent = context.Background()
-			}
-			ctx, cancel := context.WithDeadline(parent, deadline)
-			defer cancel()
-			if _, err := waitEditorGeneration(ctx, rt, -1, before); err != nil {
-				failure := *protocol.AsUpipeError(err)
-				failure.Data = map[string]any{"operation": "compile", "id": id, "compilation": result, "readiness": failure.Data}
-				failure.Retryable = false
-				return nil, &failure
+			if compileErr != nil {
+				return nil, compileErr
 			}
 			return result, nil
 		},
@@ -121,23 +127,24 @@ func (rt *Runtime) waitCompile(id string, strict bool) (map[string]any, error) {
 	if strict && (result.Status != "completed" || detail.Warnings == nil) {
 		return nil, protocol.ErrProtocol("recompile_status did not return the requested strict compilation result")
 	}
-	if detail.Failed {
-		message := "script compilation failed"
-		if strict && detail.DiagnosticError != "" {
-			message = "could not read strict compiler diagnostics: " + detail.DiagnosticError
-		} else if strict && len(detail.Errors) == 0 && len(detail.Warnings) > 0 {
-			message = "strict script compilation reported warnings"
-		}
-		return nil, protocol.ErrCommandFailed(&protocol.ExecResponse{
-			Error:  message,
-			Result: result.Body,
-		})
-	}
-	return map[string]any{
+	report := map[string]any{
 		"status":   result.Status,
 		"detail":   json.RawMessage(result.Body),
 		"attempts": result.Attempts,
-	}, nil
+	}
+	if !detail.Failed {
+		return report, nil
+	}
+	message := "script compilation failed"
+	if strict && detail.DiagnosticError != "" {
+		message = "could not read strict compiler diagnostics: " + detail.DiagnosticError
+	} else if strict && len(detail.Errors) == 0 && len(detail.Warnings) > 0 {
+		// Warnings alone still trigger a domain reload.
+		return report, protocol.ErrCommandFailed(&protocol.ExecResponse{
+			Error: "strict script compilation reported warnings", Result: result.Body,
+		})
+	}
+	return nil, protocol.ErrCommandFailed(&protocol.ExecResponse{Error: message, Result: result.Body})
 }
 
 func startStrictRecompile(rt *Runtime) (string, error) {
