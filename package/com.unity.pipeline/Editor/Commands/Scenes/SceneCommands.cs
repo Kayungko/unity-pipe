@@ -365,7 +365,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
         }
 
         /// <summary>Resolve an agent path through the sandbox and normalize it to a "*.unity" asset path.</summary>
-        private static string ResolveScenePath(string path)
+        internal static string ResolveScenePath(string path)
         {
             var normalized = ProjectPaths.Resolve(path, out var error);
             if (normalized == null)

@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
@@ -42,6 +43,68 @@ namespace Unity.Pipeline.Tests.Editor.GameObjects
         }
 
         #region Direct
+
+        [Test]
+        public void ResolveTarget_ListsRepeatedSiblingsAndComponentsWithoutSelectingOne()
+        {
+            var root = Track(new GameObject("LocatorProbe"));
+            for (int i = 0; i < 2; i++)
+            {
+                var child = new GameObject("Twin");
+                child.transform.SetParent(root.transform);
+                child.SetActive(i == 0);
+                child.AddComponent<BoxCollider>();
+                child.AddComponent<BoxCollider>();
+            }
+            var result = Newtonsoft.Json.Linq.JObject.FromObject(
+                GameObjectCommands.ResolveTarget("/LocatorProbe/Twin", component: "BoxCollider", field: "m_Size.x"));
+            Assert.AreEqual("ambiguous", (string)result["status"]);
+            Assert.AreEqual(4, (int)result["count"]);
+            var last = result["candidates"][3];
+            Assert.AreEqual(1, (int)last["siblingIndices"][1]);
+            Assert.AreEqual(1, (int)last["componentIndex"]);
+            Assert.AreEqual(1f, (float)last["field"]["fields"][0]["value"]);
+        }
+
+        [Test]
+        public void ResolveTarget_ChecksTheWholePathEvenWithAmbiguousParents()
+        {
+            var root = Track(new GameObject("LocatorProbe"));
+            new GameObject("Twin").transform.SetParent(root.transform);
+            var other = new GameObject("Twin");
+            other.transform.SetParent(root.transform);
+            var leaf = new GameObject("Leaf");
+            leaf.transform.SetParent(other.transform);
+            var path = new ObjectRef { HierarchyPath = "/LocatorProbe/Twin" };
+            Assert.Throws<System.ArgumentException>(() => GameObjectCommands.ResolveGameObject(path, "target"));
+            path.HierarchyPath += "/Leaf";
+            Assert.AreEqual(leaf, GameObjectCommands.ResolveGameObject(path, "target"));
+        }
+
+        [Test]
+        public void ResolveTarget_RejectsDuplicateComponentMutationAndStaleSelectors()
+        {
+            var go = Track(new GameObject("LocatorProbe"));
+            go.AddComponent<BoxCollider>();
+            var second = go.AddComponent<BoxCollider>();
+            Assert.Throws<System.ArgumentException>(() => ComponentCommands.RemoveComponent(RefTo(go), "BoxCollider"));
+            Assert.AreEqual(2, go.GetComponents<BoxCollider>().Length);
+            Assert.Throws<System.ArgumentException>(() => GameObjectCommands.ResolveTarget(
+                "/LocatorProbe", component: "BoxCollider", globalId: PipelineUtils.GetObjectId(second).ToString()));
+            Assert.Throws<System.ArgumentException>(() => GameObjectCommands.ResolveTarget(
+                "/LocatorProbe", scene: "Assets/NoSuchScene.unity"));
+            Assert.Throws<System.ArgumentException>(() => GameObjectCommands.ResolveTarget(
+                "Assets/NoSuchPrefab.prefab", scene: "Assets/NoSuchScene.unity"));
+        }
+
+        [Test]
+        public void ResolveTarget_ReturnsNoCandidatesForMissingObjects()
+        {
+            var result = Newtonsoft.Json.Linq.JObject.FromObject(
+                GameObjectCommands.ResolveTarget("/LocatorProbe_NoSuchRoot"));
+            Assert.AreEqual("not_found", (string)result["status"]);
+            Assert.AreEqual(0, (int)result["count"]);
+        }
 
         [Test]
         public void CreateGameObject_Empty_ReturnsIdentity()
@@ -215,3 +278,4 @@ namespace Unity.Pipeline.Tests.Editor.GameObjects
         #endregion
     }
 }
+#endif

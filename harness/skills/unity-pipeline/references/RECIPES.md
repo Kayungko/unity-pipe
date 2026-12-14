@@ -22,6 +22,19 @@
 - 查 Prefab 时将上例的根替换为 `--set root=Assets/Panel.prefab`，或 `--set root=Assets/Panel.prefab:/Panel/Button`。保留完整根名以区分同名子节点。不要同时传 `path`。场景路径重名时核对候选后用当前实例 ID 查询，重载后重新定位。
 - `find_gameobjects` 的结果数组字段是 **`gameObjects`**（+`count`）——实测正常工作（此前误报"name 过滤不命中"是调用方读错了字段名）。
 
+### 精确定位场景节点和 Prefab 组件
+
+UPM `0.6.0-2022.60` 起，先用 `upipe help resolve_target --project-path DIR --json` 核对入口。旧包用 `find_gameobjects` 核对场景候选，不能区分时停止写入。
+
+```text
+upipe exec resolve_target --set path=/Panel/Twin --set scene=Assets/Menu.unity --set component=BoxCollider --set field=m_Size.x --project-path DIR --json
+upipe exec resolve_target --set path=Assets/Panel.prefab:/Panel/Inner/Twin --set component=BoxCollider --project-path DIR --json
+```
+
+- 读取 `data.result.status` 和 `candidates`。查询成功也可能是 `not_found` 或 `ambiguous`。对照 `sourcePath`、`siblingIndices`、`componentIndex`（同类型匹配中的零基序号）和字段值，不能按返回顺序猜选。Prefab 冒号后要包含根名。
+- 选定后，在原查询上加 `--set global_id=候选的target` 复核。只用 `unique` 的非空 `target` 传给 `get_serialized_fields` 等入口。重载后重新复核，旧实例 ID、层级序号均不可作为写入依据。无有效 ID 或复核报错时停止并重新查询。
+- 只有场景组件可通过上述目标执行已获授权的场景修改。Prefab 源资产走专用命令。通用组件入口遇到重复组件、场景读写入口遇到重复路径会拒绝，避免操作第一个对象。
+
 ## 2. 三种守门模式（写命令拒绝的判据必须三查）
 
 | 模式 | 命令类 | 表现 | 判据 |

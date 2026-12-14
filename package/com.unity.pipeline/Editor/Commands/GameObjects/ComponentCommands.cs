@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
@@ -63,6 +64,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
             [CliArg("type", "Component type name to remove from the target GameObject (omit when 'target' already points at a component).")] string type = null)
         {
             var component = ResolveComponent(target, type);
+            GameObjectCommands.RequireSceneTarget(component);
             var go = component.gameObject;
             var described = ObjectResolver.Describe(component);
 
@@ -136,6 +138,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
                 throw new ArgumentException("'properties' must contain at least one property to set.");
 
             var component = ResolveComponent(target, type);
+            GameObjectCommands.RequireSceneTarget(component);
 
             using (new AuthoringUndoScope("Set Component Properties"))
             {
@@ -169,7 +172,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
         /// </summary>
         private static Component ResolveComponent(ObjectRef handle, string type)
         {
-            if (!ObjectResolver.TryResolve(handle, out var obj, out var error))
+            if (!ObjectResolver.TryResolve(handle, out var obj, out var error, requireUniquePath: true))
                 throw new ArgumentException($"Could not resolve 'target': {error}");
 
             // The handle already points at a specific Component: honour it directly so we never
@@ -202,7 +205,10 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
             if (componentType == null)
                 throw new ArgumentException($"Could not resolve component type '{type}'.");
 
-            var component = go.GetComponent(componentType);
+            var matches = go.GetComponents(componentType);
+            if (matches.Length > 1)
+                throw new ArgumentException($"Multiple '{componentType.Name}' components on '{go.name}'. Use resolve_target and pass the specific component target.");
+            var component = matches.Length == 0 ? null : matches[0];
             if (component == null)
                 throw new ArgumentException($"GameObject '{go.name}' has no component of type '{componentType.Name}'.");
 
@@ -212,3 +218,4 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
         #endregion
     }
 }
+#endif

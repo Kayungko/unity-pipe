@@ -1,5 +1,7 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Unity.Pipeline.Models;
 using UnityEditor;
 using UnityEngine;
@@ -271,66 +273,72 @@ namespace Unity.Pipeline.Editor.Authoring
             return current.gameObject;
         }
 
+        // Follow every matching branch. Transform.Find would discard later siblings
+        // before we can compare the rest of the requested path.
+        internal static IEnumerable<GameObject> MatchPath(IEnumerable<GameObject> roots, string path)
+        {
+            var parts = path.Trim('/').Split('/');
+            if (parts.Any(string.IsNullOrEmpty))
+                return Enumerable.Empty<GameObject>();
+
+            var matches = roots.Where(go => go.name == parts[0]).ToList();
+            for (int i = 1; i < parts.Length && matches.Count > 0; i++)
+            {
+                var children = new List<GameObject>();
+                foreach (var parent in matches)
+                {
+                    foreach (Transform child in parent.transform)
+                        if (child.name == parts[i])
+                            children.Add(child.gameObject);
+                }
+                matches = children;
+            }
+            return matches;
+        }
+
+        internal static IEnumerable<GameObject> OpenSceneRoots(string scenePath = null)
+        {
+            bool found = false;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (!scene.isLoaded || (scenePath != null &&
+                    !string.Equals(scene.path, scenePath, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                found = true;
+                foreach (var go in scene.GetRootGameObjects())
+                    yield return go;
+            }
+            if (!found && scenePath != null)
+                throw new ArgumentException($"Scene '{scenePath}' is not open.");
+        }
+
         private static GameObject FindByHierarchyPath(string path, bool requireUnique, out string error)
         {
             error = null;
-            GameObject result = null;
-            var parts = path.Trim('/').Split('/');
-            if (parts.Length == 0 || string.IsNullOrEmpty(parts[0]))
-                return null;
-
-            for (int s = 0; s < SceneManager.sceneCount; s++)
+            // Preserve first-branch lookup for legacy callers outside precise authoring.
+            if (!requireUnique)
             {
-                var scene = SceneManager.GetSceneAt(s);
-                if (!scene.isLoaded)
-                    continue;
-
-                foreach (var root in scene.GetRootGameObjects())
+                var parts = path.Trim('/').Split('/');
+                foreach (var root in OpenSceneRoots())
                 {
                     if (root.name != parts[0])
                         continue;
-
-                    var current = root.transform;
-                    var matched = true;
-                    for (int i = 1; i < parts.Length; i++)
-                    {
-                        // Existing commands retain their first-match semantics. A scoped
-                        // snapshot must not silently choose between same-named siblings.
-                        var child = current.Find(parts[i]);
-                        if (requireUnique && child != null)
-                        {
-                            foreach (Transform sibling in current)
-                            {
-                                if (sibling != child && sibling.name == parts[i])
-                                {
-                                    error = $"Ambiguous hierarchy path '{path}' at '{parts[i]}'. Specify an instanceId.";
-                                    return null;
-                                }
-                            }
-                        }
-                        if (child == null)
-                        {
-                            matched = false;
-                            break;
-                        }
-
-                        current = child;
-                    }
-
-                    if (!matched)
-                        continue;
-                    if (!requireUnique)
-                        return current.gameObject;
-                    if (result != null)
-                    {
-                        error = $"Ambiguous hierarchy path '{path}'. Specify an instanceId.";
-                        return null;
-                    }
-                    result = current.gameObject;
+                    var node = root.transform;
+                    for (int i = 1; i < parts.Length && node != null; i++)
+                        node = node.Find(parts[i]);
+                    if (node != null)
+                        return node.gameObject;
                 }
+                return null;
             }
 
-            return result;
+            var candidates = MatchPath(OpenSceneRoots(), path).Take(2).ToArray();
+            if (candidates.Length < 2)
+                return candidates.FirstOrDefault();
+
+            error = $"Ambiguous hierarchy path '{path}'. Use resolve_target to select a specific object.";
+            return null;
         }
 
         internal static string GetHierarchyPath(GameObject go)

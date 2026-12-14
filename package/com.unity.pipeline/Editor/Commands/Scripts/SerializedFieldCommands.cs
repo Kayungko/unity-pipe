@@ -213,7 +213,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
         /// </summary>
         private static Object ResolveSerializable(ObjectRef target, string component = null, bool allowGameObjectNameRead = false)
         {
-            if (!ObjectResolver.TryResolve(target, out var obj, out var error))
+            if (!ObjectResolver.TryResolve(target, out var obj, out var error, requireUniquePath: true))
                 throw new ArgumentException($"Could not resolve target: {error}");
 
             // The handle already points at a specific Component: honour it directly. A 'component' here
@@ -258,7 +258,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
                 {
                     var sb = new StringBuilder();
                     sb.Append($"GameObject '{go.name}' has {matches.Length} components of type '{componentType.Name}'. ")
-                      .Append("Re-target a specific one by its instanceId: ");
+                      .Append("Use resolve_target to obtain a durable component target. Current instanceId values: ");
                     for (int i = 0; i < matches.Length; i++)
                     {
                         if (i > 0) sb.Append(", ");
