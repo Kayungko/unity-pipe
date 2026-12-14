@@ -130,3 +130,36 @@ func TestSequenceReportDegradation(t *testing.T) {
 		})
 	}
 }
+
+func TestScreenCaptureRefusesRerenderAndStopsSequence(t *testing.T) {
+	a, err := newSequenceArchive(filepath.Join(t.TempDir(), "screen"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.requireScreen = true
+	tr := &sequenceTransport{}
+	tr.handle = func(req protocol.Request) (protocol.Response, error) {
+		switch tr.calls[len(tr.calls)-1] {
+		case "console":
+			return execResp(`{"success":true,"result":{"session":"s","cursor":0,"entries":[]}}`), nil
+		case "runtime_query":
+			return execResp(`{"success":true,"result":{"frame":4,"matched":1,"nodes":[{"instanceId":123,"activeInHierarchy":true}]}}`), nil
+		case "runtime_screenshot":
+			if strings.Contains(string(req.Body), "allow_rerender") {
+				t.Fatal("requested fallback")
+			}
+			return execResp(`{"success":true,"result":{"source":"rerender","base64":"AQ=="}}`), nil
+		default:
+			t.Fatal("sent a later action")
+		}
+		return protocol.Response{}, nil
+	}
+	plan, err := parseSequence([]byte(`{"version":1,"steps":[{"op":"query","path":"X"},{"op":"click","path":"X"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := executeSequence(context.Background(), sequenceClient(tr), plan, a)
+	if err == nil || protocol.AsUpipeError(err).Code != 20 || out.Completed != 1 || out.FailedStep != 1 || out.Report.Screenshots != 0 || !strings.Contains(strings.Join(out.Report.Warnings, " "), "composited Player screen") {
+		t.Fatalf("%+v %v", out, err)
+	}
+}

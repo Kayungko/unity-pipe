@@ -128,3 +128,66 @@ func TestClientSleepDefaultsToRealTimeSleepWhenUnset(t *testing.T) {
 		t.Fatalf("sleep(5ms) returned after only %v — nil Sleep should fall back to a real wait", elapsed)
 	}
 }
+
+type compileTransport struct {
+	t             *testing.T
+	first, second int
+	calls         int
+	body          string
+}
+
+func (tr *compileTransport) Close() error { return nil }
+func (tr *compileTransport) Do(req Request) (Response, error) {
+	tr.calls++
+	if tr.calls == 1 {
+		tr.body = string(req.Body)
+		return Response{StatusCode: tr.first}, nil
+	}
+	if tr.calls > 2 || tr.body != string(req.Body) || req.HostPort != "127.0.0.1:7811" || req.AuthToken != "new" {
+		tr.t.Fatal("unexpected replay or target")
+	}
+	return Response{StatusCode: tr.second, Body: []byte(`{"success":true,"result":{"runId":"r"}}`)}, nil
+}
+func TestRecompileStatusAuthRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name, command        string
+		first, second, calls int
+	}{
+		{"published", "recompile_status", 401, 200, 2}, {"rejected", "recompile_status", 401, 401, 2},
+		{"forbidden", "recompile_status", 403, 200, 1}, {"trigger", "recompile", 401, 200, 1},
+		{"detached", "recompile_status", 401, 200, 1}, {"unscoped", "recompile_status", 401, 200, 1},
+		{"other pid", "recompile_status", 401, 200, 1}, {"other project", "recompile_status", 401, 200, 1},
+		{"unchanged", "recompile_status", 401, 200, 1}, {"different read", "test_status", 401, 200, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := &compileTransport{t: t, first: tc.first, second: tc.second}
+			c := newTestClient(tr)
+			d := InstanceDescriptor{Pid: 42, ProjectPath: "P", Mode: "batchmode", Port: 7810, EvalToken: "old"}
+			reads := 0
+			c.Source = func() (*InstanceDescriptor, error) {
+				reads++
+				if reads <= 2 || tc.name == "unchanged" {
+					return &d, nil
+				}
+				fresh := d
+				fresh.Port++
+				fresh.EvalToken = "new"
+				if tc.name == "other pid" {
+					fresh.Pid++
+				}
+				if tc.name == "other project" {
+					fresh.ProjectPath = "Q"
+				}
+				return &fresh, nil
+			}
+			opts := ExecOptions{Parameters: map[string]any{"run_id": "r"}, Job: tc.name == "detached"}
+			if tc.name == "unscoped" {
+				opts.Parameters = nil
+			}
+			_, err := c.ExecReloadTolerant(tc.command, opts, 3)
+			if tr.calls != tc.calls || (tc.name == "published" && err != nil) || (tc.name != "published" && (err == nil || AsUpipeError(err).Code != ExitAuth)) {
+				t.Fatalf("calls %d error %v", tr.calls, err)
+			}
+		})
+	}
+}

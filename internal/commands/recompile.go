@@ -1,8 +1,11 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
+	"time"
 
+	"github.com/Kayungko/unity-pipe/internal/options"
 	"github.com/Kayungko/unity-pipe/internal/protocol"
 )
 
@@ -25,15 +28,29 @@ func RecompileCommand() SubCommand {
 			if *strict && *noWait {
 				return nil, usageErr("recompile: --strict requires waiting for the compiler result")
 			}
+			// Record the generation used for the trigger, not an earlier discovery
+			// sample. The command and all status requests still read the port file.
+			var before *protocol.InstanceDescriptor
+			local, client := *rt, *rt.Client
+			source := client.Source
+			client.Source = func() (*protocol.InstanceDescriptor, error) {
+				d, err := source()
+				if err == nil && d != nil {
+					snapshot := *d
+					before = &snapshot
+				}
+				return d, err
+			}
+			local.Client = &client
 			var id string
 			if *strict {
-				runID, err := startStrictRecompile(rt)
+				runID, err := startStrictRecompile(&local)
 				if err != nil {
 					return nil, err
 				}
 				id = runID
 			} else {
-				trigger, err := rt.execSimple("recompile", map[string]any{})
+				trigger, err := local.execSimple("recompile", map[string]any{})
 				if err != nil || *noWait {
 					return trigger, err
 				}
@@ -43,12 +60,38 @@ func RecompileCommand() SubCommand {
 				}
 			}
 
-			return rt.waitCompile(id, *strict)
+			budget := rt.Opts.Timeout
+			if budget <= 0 {
+				budget = options.DefaultTimeout
+			}
+			deadline := time.Now().Add(budget)
+			result, err := rt.waitCompile(id, *strict)
+			// Unity publishes completed in compilationFinished, before unloading
+			// the old domain. Do not let the next command hit that dying listener.
+			if err != nil {
+				return nil, err
+			}
+			if id == "" || before == nil || before.StartedAt.IsZero() || result["status"] != "completed" {
+				return result, err
+			}
+			parent := rt.Client.Context
+			if parent == nil {
+				parent = context.Background()
+			}
+			ctx, cancel := context.WithDeadline(parent, deadline)
+			defer cancel()
+			if _, err := waitEditorGeneration(ctx, rt, -1, before); err != nil {
+				failure := *protocol.AsUpipeError(err)
+				failure.Data = map[string]any{"operation": "compile", "id": id, "compilation": result, "readiness": failure.Data}
+				failure.Retryable = false
+				return nil, &failure
+			}
+			return result, nil
 		},
 	}
 }
 
-func (rt *Runtime) waitCompile(id string, strict bool) (any, error) {
+func (rt *Runtime) waitCompile(id string, strict bool) (map[string]any, error) {
 	statusParams := map[string]any{}
 	if id != "" {
 		statusParams["run_id"] = id

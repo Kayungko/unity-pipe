@@ -89,7 +89,11 @@ type readyGeneration struct {
 	startedAt                time.Time
 }
 
-func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorReadyResult, err error) {
+func waitEditorReady(ctx context.Context, rt *Runtime, after int) (editorReadyResult, error) {
+	return waitEditorGeneration(ctx, rt, after, nil)
+}
+
+func waitEditorGeneration(ctx context.Context, rt *Runtime, after int, before *protocol.InstanceDescriptor) (out editorReadyResult, err error) {
 	out = editorReadyResult{ProjectPath: rt.ProjectPath, Phase: "connecting"}
 	defer func() {
 		if err != nil {
@@ -117,6 +121,9 @@ func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorRea
 		return retryEditorReady(err)
 	}
 	var pinnedPID int
+	if before != nil {
+		pinnedPID = before.Pid
+	}
 	var previous readyGeneration
 	for ctx.Err() == nil {
 		out.Attempts++
@@ -143,6 +150,12 @@ func waitEditorReady(ctx context.Context, rt *Runtime, after int) (out editorRea
 			}
 			if err != nil && !retryProbe(err) {
 				return out, err
+			}
+			// A failed tool (e.g. Bee) can prevent reload with no C# diagnostics.
+			// Observe failures above, but never accept readiness from the old domain.
+			if before != nil && !desc.StartedAt.After(before.StartedAt) {
+				ready = false
+				out.Phase = "awaiting_code_reload"
 			}
 			if ready {
 				current = getReadyGeneration(desc, out.CodeLoadCount)

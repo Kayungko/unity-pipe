@@ -71,3 +71,43 @@ func TestWaitReadyStatusDuringReload(t *testing.T) {
 		})
 	}
 }
+
+func TestCompileWaitsForNewDomainBeforeReturning(t *testing.T) {
+	project := t.TempDir()
+	old := protocol.InstanceDescriptor{ProjectPath: project, Pid: os.Getpid(), Mode: "editor", Port: 7801, EvalToken: "test", StartedAt: time.Now()}
+	good := execResp(`{"phase":"ready","editorState":{"codeLoadCount":2}}`)
+	tr := &scriptedExecTransport{steps: []protocol.Response{
+		execResp(`{"success":true,"result":{"status":"compiling","runId":"r"}}`),
+		execResp(`{"success":true,"result":{"status":"completed","runId":"r","failed":false}}`),
+		good, good, good, good, execResp(`{"success":true,"result":{"status":"matched"}}`), good,
+	}}
+	rt := newRecompileRuntime(tr)
+	rt.Opts.Timeout = 4 * time.Second
+	rt.ProjectPath = project
+	rt.Client.Source = func() (*protocol.InstanceDescriptor, error) {
+		d := old
+		if tr.calls >= 4 {
+			d.StartedAt = d.StartedAt.Add(time.Second)
+		}
+		return &d, nil
+	}
+	_, err := RecompileCommand().Run(rt, nil)
+	if err != nil || tr.calls != 8 {
+		t.Fatalf("err=%v calls=%d", err, tr.calls)
+	}
+}
+
+func TestOldDomainFailedWithoutReload(t *testing.T) {
+	project := t.TempDir()
+	desc := &protocol.InstanceDescriptor{ProjectPath: project, Pid: os.Getpid(), Mode: "batchmode", Port: 7801, EvalToken: "test", StartedAt: time.Now()}
+	tr := &scriptedExecTransport{steps: []protocol.Response{execResp(`{"phase":"compile_failed"}`)}}
+	rt := newRecompileRuntime(tr)
+	rt.ProjectPath = project
+	rt.Client.Source = func() (*protocol.InstanceDescriptor, error) { return desc, nil }
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := waitEditorGeneration(ctx, rt, -1, desc)
+	if err == nil || protocol.AsUpipeError(err).Code != 20 {
+		t.Fatalf("err=%v", err)
+	}
+}

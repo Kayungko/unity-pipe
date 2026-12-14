@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -35,16 +36,17 @@ type archivedStep struct {
 }
 
 type sequenceArchive struct {
-	summary    sequenceReport
-	cursor     int64
-	session    string
-	Target     string         `json:"target"`
-	Status     string         `json:"status"`
-	ExitCode   int            `json:"exitCode"`
-	Completed  int            `json:"completed"`
-	FailedStep int            `json:"failedStep,omitempty"`
-	Message    string         `json:"message,omitempty"`
-	Steps      []archivedStep `json:"steps"`
+	requireScreen bool
+	summary       sequenceReport
+	cursor        int64
+	session       string
+	Target        string         `json:"target"`
+	Status        string         `json:"status"`
+	ExitCode      int            `json:"exitCode"`
+	Completed     int            `json:"completed"`
+	FailedStep    int            `json:"failedStep,omitempty"`
+	Message       string         `json:"message,omitempty"`
+	Steps         []archivedStep `json:"steps"`
 }
 
 func newSequenceArchive(directory string, player bool) (*sequenceArchive, error) {
@@ -104,36 +106,54 @@ func (a *sequenceArchive) screenshot(ctx context.Context, s *runtimeSession, ste
 		params["source"] = "screen"
 		params["width"], params["height"] = 0, 0
 		params["require_fresh_frame"] = true
-	} else {
+	} else if !a.requireScreen {
 		params["allow_rerender"] = true
 	}
 	reply, err := s.exec(ctx, command, params)
 	if err != nil {
 		return fmt.Errorf("%s: %w", command, err)
 	}
-	var capture struct {
-		Base64               []byte
-		Frame, Width, Height int
-		FrameStatus, Source  string
+	capture, _, err := decodeSequenceCapture(reply.Result, command, a.requireScreen)
+	if err != nil {
+		return err
 	}
-	if json.Unmarshal(reply.Result, &capture) != nil || len(capture.Base64) == 0 {
-		return fmt.Errorf("missing PNG from %s", command)
+	return a.saveCapture(step, capture)
+}
+
+type sequenceCapture struct {
+	Base64               []byte
+	Frame, Width, Height int
+	FrameStatus, Source  string
+}
+
+func decodeSequenceCapture(raw json.RawMessage, command string, requireScreen bool) (*sequenceCapture, image.Image, error) {
+	var capture sequenceCapture
+	if json.Unmarshal(raw, &capture) != nil || len(capture.Base64) == 0 {
+		return nil, nil, fmt.Errorf("missing PNG from %s", command)
 	}
-	if a.Target == "Editor" && (capture.FrameStatus != "fresh" || capture.Source != "screen") {
-		return fmt.Errorf("no fresh composited Game view")
+	if command == "capture_game_view" && (capture.FrameStatus != "fresh" || capture.Source != "screen") {
+		return nil, nil, fmt.Errorf("no fresh composited Game view")
+	}
+	if requireScreen && capture.Source != "screen" {
+		return nil, nil, fmt.Errorf("required a composited Player screen")
 	}
 	if capture.Source != "screen" && capture.Source != "rerender" {
-		return fmt.Errorf("unrecognized screenshot source")
+		return nil, nil, fmt.Errorf("unrecognized screenshot source")
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(capture.Base64))
 	if err != nil || cfg.Width != capture.Width || cfg.Height != capture.Height || int64(cfg.Width)*int64(cfg.Height) > 16777216 {
-		return fmt.Errorf("invalid screenshot dimensions")
+		return nil, nil, fmt.Errorf("invalid screenshot dimensions")
 	}
-	if _, err = png.Decode(bytes.NewReader(capture.Base64)); err != nil {
-		return fmt.Errorf("invalid PNG: %w", err)
+	img, err := png.Decode(bytes.NewReader(capture.Base64))
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid PNG: %w", err)
 	}
+	return &capture, img, nil
+}
+
+func (a *sequenceArchive) saveCapture(step *archivedStep, capture *sequenceCapture) error {
 	name := fmt.Sprintf("step-%03d.png", step.Index)
-	if err = a.write(name, capture.Base64); err != nil {
+	if err := a.write(name, capture.Base64); err != nil {
 		return err
 	}
 	step.Image, step.Frame = name, capture.Frame
@@ -145,7 +165,7 @@ func (a *sequenceArchive) screenshot(ctx context.Context, s *runtimeSession, ste
 	return nil
 }
 
-func (a *sequenceArchive) collect(ctx context.Context, s *runtimeSession, r stepReport, input sequenceStep, elapsed time.Duration) {
+func (a *sequenceArchive) collect(ctx context.Context, s *runtimeSession, r stepReport, input sequenceStep, elapsed time.Duration, frame *sequenceCapture) {
 	step := archivedStep{stepReport: r, Logs: []consoleEntry{}, ElapsedMS: elapsed.Milliseconds()}
 	for _, field := range []struct{ key, value string }{
 		{"scene", input.Scene}, {"path", input.Path}, {"name", input.Name}, {"ref", input.Ref}, {"as", input.As}, {"condition", input.Condition},
@@ -157,14 +177,25 @@ func (a *sequenceArchive) collect(ctx context.Context, s *runtimeSession, r step
 	if input.InstanceID != 0 {
 		step.Selector += fmt.Sprintf("instanceId=%d", input.InstanceID)
 	}
+	// Archive exactly the asserted PNG, even on mismatch. Do not sample
+	// a later frame to replace a failed or missing visual observation.
+	if frame != nil {
+		if err := a.saveCapture(&step, frame); err != nil {
+			step.Notes = append(step.Notes, err.Error())
+		}
+	}
 	if ctx.Err() != nil || s.pinned == nil || r.Status == "disconnected" || r.Status == "cancelled" || r.Outcome == "unknown" {
-		step.Notes = append(step.Notes, "Capture skipped after interruption or unknown outcome.")
+		step.Notes = append(step.Notes, "Further capture skipped after interruption or unknown outcome.")
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
 		a.logs(ctx, s, &step)
-		if err := a.screenshot(ctx, s, &step); err != nil {
-			step.Notes = append(step.Notes, err.Error())
+		if input.Condition != "pixel" {
+			if err := a.screenshot(ctx, s, &step); err != nil {
+				step.Notes = append(step.Notes, err.Error())
+			}
+		} else if frame == nil {
+			step.Notes = append(step.Notes, "No original Player screen available for pixel assertion.")
 		}
 	}
 	if len(step.Notes) > 0 {

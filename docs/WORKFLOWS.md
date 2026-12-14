@@ -80,6 +80,30 @@ URP 14 回归时，用一台 Base 相机渲染目标作为基线，再用 Base +
 
 `dev` 引用工程 `.upipe/builds.json` 的 Windows Development 配置。后两步各启动一次 IL2CPP 开发包，分别验证启动截图和操作序列。也可以省略构建，在对应步骤填写 `playerExe`。操作序列沿用 `sequence` 的 version 1 格式，要求已开启运行时 Pipeline。
 
+从 v0.9.3 起，若每一步都要验证实际合成画面，在 Windows x64 上将序列步骤写为 `{"op":"sequence","file":"steps.json","playerExe":"Build/Probe.exe","capture":"screen"}`。CLI 在独立的 Windows 桌面启动正常渲染的 640×480 窗口，不切换当前桌面。需要有图形设备并允许创建桌面。每步在 `report/report.json` 记录 PNG、帧号和 `source=screen`。取不到原帧时停止后续步骤，已执行的操作仍计入 `completed`，勿直接重放。省略 `capture` 保留批处理模式，截图可能标为 `rerender`。此选项仅用于工作流新启动的 Player。
+
+在 `steps.json` 中可以通过像素颜色断言确认 UI 变化。以下示例假设按钮启用后，左侧状态条从橙色变为绿色。坐标按实际场景调整。
+
+```json
+{
+  "version": 1,
+  "steps": [
+    {"op":"wait","condition":"scene","expected":"Launch","timeout":"10s"},
+    {"op":"assert","condition":"pixel","x":64,"y":250,"expected":"#FFA546","tolerance":2},
+    {"op":"click","path":"Panel/Begin"},
+    {"op":"assert","condition":"pixel","x":64,"y":250,"expected":"#49E0A8","tolerance":2},
+    {"op":"type","path":"Panel/Name","text":"ORBIT 93"},
+    {"op":"assert","condition":"text","path":"Panel/Name","expected":"ORBIT 93"},
+    {"op":"click","path":"Panel/Send"},
+    {"op":"wait","condition":"scene","expected":"Receipt","timeout":"10s"},
+    {"op":"assert","condition":"text","path":"Panel/Echo","expected":"ORBIT 93"},
+    {"op":"assert","condition":"pixel","x":100,"y":231,"expected":"#49E0A8","tolerance":2}
+  ]
+}
+```
+
+`pixel` 仅适用于 `assert`。使用工作流的 `capture:"screen"` 或独立的 `sequence --player-path DIR`。以 PNG **左上角**为 (0, 0)，x 向右，y 向下。按 RGB 三个通道分别比较，忽略 alpha。每个通道允许的最大绝对偏差为 `tolerance`（0 到 255 的整数，默认 0）。只取一次原帧，动画或场景过渡需先等待目标状态。参数格式错误在执行前返回 2，越界或颜色不符返回 20 并停止后续步骤。查看步骤结果中的 `expected`、`actual`、`frame` 和 `matched`。报告归档断言使用的那张 PNG，拒绝重渲染替代。
+
 ```powershell
 upipe workflow run --config flow.json --project-path $project --output-dir "$reports/run1" --confirm --timeout 15m --json
 ```

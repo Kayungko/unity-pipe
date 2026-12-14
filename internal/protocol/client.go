@@ -39,10 +39,10 @@ func (c *PipelineClient) sleep(d time.Duration) {
 // Transport-level failures come back as ExitConnectionLost (retryable) so
 // callers can distinguish connectivity from semantics.
 func (c *PipelineClient) do(method, path string, body []byte, timeout time.Duration) (Response, error) {
-	return c.exchange(Request{Method: method, Path: path, Body: body, Timeout: timeout}, "")
+	return c.exchange(Request{Method: method, Path: path, Body: body, Timeout: timeout}, "", 0)
 }
 
-func (c *PipelineClient) exchange(req Request, operation string) (Response, error) {
+func (c *PipelineClient) exchange(req Request, operation string, refreshBudget time.Duration) (Response, error) {
 	if c.Context != nil {
 		if err := c.Context.Err(); err != nil {
 			return Response{}, stoppedRequest(err)
@@ -55,7 +55,23 @@ func (c *PipelineClient) exchange(req Request, operation string) (Response, erro
 	}
 	req.HostPort = d.HostPort()
 	req.AuthToken = d.EvalToken
+	started := time.Now()
 	resp, err := c.Transport.Do(req)
+	// A reload can replace the listener between discovery and the status read.
+	// Never replay the trigger, detached jobs, unscoped reads or 403 responses.
+	if refreshBudget > 0 && err == nil && resp.StatusCode == http.StatusUnauthorized {
+		fresh := c.refreshedEditor(d, started.Add(refreshBudget))
+		if c.Context != nil && c.Context.Err() != nil {
+			return Response{}, stoppedRequest(c.Context.Err())
+		}
+		if fresh != nil {
+			req.HostPort, req.AuthToken = fresh.HostPort(), fresh.EvalToken
+			req.Timeout -= time.Since(started)
+			if req.Timeout > 0 {
+				resp, err = c.Transport.Do(req)
+			}
+		}
+	}
 	if err != nil {
 		var notSent *RequestNotSent
 		if c.Context != nil && c.Context.Err() != nil {
@@ -112,6 +128,41 @@ func (c *PipelineClient) exchange(req Request, operation string) (Response, erro
 		return resp, failure
 	}
 	return resp, nil
+}
+
+// Wait briefly for publication without retrying an unchanged descriptor.
+// Use the exact descriptor we checked, even if the port file changes again.
+func (c *PipelineClient) refreshedEditor(old *InstanceDescriptor, deadline time.Time) *InstanceDescriptor {
+	if old.Pid <= 0 || old.ProjectPath == "" || (old.Mode != "editor" && old.Mode != "batchmode") {
+		return nil
+	}
+	for _, delay := range []time.Duration{0, 100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond, time.Second} {
+		if time.Until(deadline) <= delay {
+			return nil
+		}
+		if delay > 0 {
+			if c.Context == nil {
+				c.sleep(delay)
+			} else {
+				select {
+				case <-c.Context.Done():
+					return nil
+				case <-time.After(delay):
+				}
+			}
+		}
+		next, err := c.Source()
+		if err != nil || next == nil {
+			continue
+		}
+		if next.Pid != old.Pid || next.ProjectPath != old.ProjectPath || next.Mode != old.Mode {
+			return nil
+		}
+		if next.EvalToken != "" && (next.Port != old.Port || next.EvalToken != old.EvalToken || next.StartedAt.After(old.StartedAt)) {
+			return next
+		}
+	}
+	return nil
 }
 
 func stoppedRequest(err error) *UpipeError {
@@ -356,13 +407,17 @@ func (c *PipelineClient) Exec(command string, opts ExecOptions) (*ExecResponse, 
 	if !opts.BinaryIO && replayableCommand(command, opts.Job) {
 		operation = ""
 	}
+	var refreshBudget time.Duration
+	if run, _ := opts.Parameters["run_id"].(string); operation == "" && command == "recompile_status" && run != "" {
+		refreshBudget = timeout
+	}
 	resp, err := c.exchange(Request{
 		Method: http.MethodPost, Path: "/api/exec", Body: raw, Timeout: roundTrip, ReportTimeout: opts.BinaryIO,
 		// Unity can send an unsolicited 503 on an idle connection during
 		// shutdown or reload. Avoid pooling Console polls so net/http does
 		// not interleave transport warnings with the Console stream.
 		CloseConnection: command == "console" || command == "console_status" || (c.Context != nil && command == "editor_quit"),
-	}, operation)
+	}, operation, refreshBudget)
 	if err != nil {
 		return nil, err
 	}
@@ -408,7 +463,7 @@ func (c *PipelineClient) getJob(query url.Values, timeout time.Duration) (*JobRe
 // echoed for older notes / mis-copied clients and is ignored.
 func (c *PipelineClient) CancelJob(jobID string) (*JobResponse, error) {
 	raw, _ := json.Marshal(map[string]string{"id": jobID, "jobId": jobID})
-	resp, err := c.exchange(Request{Method: http.MethodPost, Path: "/api/job/cancel", Body: raw}, "job-cancel")
+	resp, err := c.exchange(Request{Method: http.MethodPost, Path: "/api/job/cancel", Body: raw}, "job-cancel", 0)
 	if err != nil {
 		return nil, err
 	}

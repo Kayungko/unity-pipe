@@ -3,14 +3,15 @@ package commands
 import (
 	"context"
 	"fmt"
-	"github.com/Kayungko/unity-pipe/internal/protocol"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/Kayungko/unity-pipe/internal/protocol"
 )
 
-func runPlayerSequence(parent context.Context, rt *Runtime, dir, exe string, plan []sequenceStep) (data any, err error) {
+func runPlayerSequence(parent context.Context, rt *Runtime, dir, exe string, plan []sequenceStep, screen bool) (data any, err error) {
 	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
 		return nil, usageErr("workflow sequence requires Windows x64")
 	}
@@ -45,9 +46,15 @@ func runPlayerSequence(parent context.Context, rt *Runtime, dir, exe string, pla
 	}
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
-	cmd := exec.Command(path, "-batchmode", "-force-d3d11", "-logFile", filepath.Join(dir, "player.log"))
-	cmd.Dir = dir
-	player, err := startScopedUnityProcess(cmd)
+	archive.requireScreen = screen
+	var player *batchEditor
+	if screen {
+		player, err = startScreenPlayer(path, dir)
+	} else {
+		cmd := exec.Command(path, "-batchmode", "-force-d3d11", "-logFile", filepath.Join(dir, "player.log"))
+		cmd.Dir = dir
+		player, err = startScopedUnityProcess(cmd)
+	}
 	if err != nil {
 		return nil, batchErr("PlayerStartupFailed", err.Error())
 	}
