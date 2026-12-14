@@ -1,0 +1,60 @@
+name: Offline report handoff
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/upipe-*']
+    paths:
+      - '.github/workflows/report-handoff.yml'
+      - 'scripts/report-handoff/**'
+      - 'internal/commands/report_export.go'
+      - 'internal/commands/sequence_report.*'
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - run: go build -o upipe.exe ./cmd/upipe
+      - run: python -B scripts/report-handoff/produce.py ./upipe.exe handoff
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-handoff
+          path: handoff/
+          if-no-files-found: error
+          retention-days: 7
+
+  receive:
+    needs: export
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/report-handoff
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-handoff
+          path: handoff
+      - name: Prepare browser driver
+        run: npm install --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.57.0
+      - name: Read only the transferred HTML in offline Chrome
+        working-directory: handoff
+        run: CHROME_BIN="$(command -v google-chrome)" node ../scripts/report-handoff/verify.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-browser-evidence
+          path: handoff/evidence/
+          if-no-files-found: error
+          retention-days: 7
