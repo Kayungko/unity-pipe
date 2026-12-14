@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- UPM `0.6.0-2022.59` 的 `get_scene_hierarchy` 支持从场景节点、Prefab 或其子节点开始查询。用 `depth` 限制层数，传 `include_components=false` 跳过组件枚举。无参和只传 `path` 时保留原有返回结构。
+
 ### Fixed
 
 - Unity 2022.3 后台 Editor 的 `recompile --strict` 可能遗漏尚未导入的新脚本。UPM `0.6.0-2022.58` 会先导入变更，再请求全量编译。脚本错误和其他程序集中的编译警告均返回退出码 20。仅因警告失败时，CLI 会等待域重载，避免后续命令发往正在退出的旧域。

@@ -24,6 +24,9 @@ namespace Unity.Pipeline.Editor.Authoring
         /// <param name="error">A human-readable reason on failure, or null on success.</param>
         /// <returns>True if the handle resolved.</returns>
         public static bool TryResolve(ObjectRef handle, out Object obj, out string error)
+            => TryResolve(handle, out obj, out error, requireUniquePath: false);
+
+        internal static bool TryResolve(ObjectRef handle, out Object obj, out string error, bool requireUniquePath)
         {
             obj = null;
             error = null;
@@ -92,7 +95,9 @@ namespace Unity.Pipeline.Editor.Authoring
                 }
 
                 // A bare relative string may actually be a scene hierarchy path with a dotted name.
-                var go = FindByHierarchyPath(raw);
+                var go = FindByHierarchyPath(raw, requireUniquePath, out error);
+                if (error != null)
+                    return false;
                 if (go != null)
                 {
                     obj = go;
@@ -152,7 +157,9 @@ namespace Unity.Pipeline.Editor.Authoring
             // 5. Scene hierarchy path.
             if (!string.IsNullOrEmpty(handle.HierarchyPath))
             {
-                var go = FindByHierarchyPath(handle.HierarchyPath);
+                var go = FindByHierarchyPath(handle.HierarchyPath, requireUniquePath, out error);
+                if (error != null)
+                    return false;
                 if (go != null)
                 {
                     obj = go;
@@ -264,8 +271,10 @@ namespace Unity.Pipeline.Editor.Authoring
             return current.gameObject;
         }
 
-        private static GameObject FindByHierarchyPath(string path)
+        private static GameObject FindByHierarchyPath(string path, bool requireUnique, out string error)
         {
+            error = null;
+            GameObject result = null;
             var parts = path.Trim('/').Split('/');
             if (parts.Length == 0 || string.IsNullOrEmpty(parts[0]))
                 return null;
@@ -285,7 +294,20 @@ namespace Unity.Pipeline.Editor.Authoring
                     var matched = true;
                     for (int i = 1; i < parts.Length; i++)
                     {
+                        // Existing commands retain their first-match semantics. A scoped
+                        // snapshot must not silently choose between same-named siblings.
                         var child = current.Find(parts[i]);
+                        if (requireUnique && child != null)
+                        {
+                            foreach (Transform sibling in current)
+                            {
+                                if (sibling != child && sibling.name == parts[i])
+                                {
+                                    error = $"Ambiguous hierarchy path '{path}' at '{parts[i]}'. Specify an instanceId.";
+                                    return null;
+                                }
+                            }
+                        }
                         if (child == null)
                         {
                             matched = false;
@@ -295,15 +317,23 @@ namespace Unity.Pipeline.Editor.Authoring
                         current = child;
                     }
 
-                    if (matched)
+                    if (!matched)
+                        continue;
+                    if (!requireUnique)
                         return current.gameObject;
+                    if (result != null)
+                    {
+                        error = $"Ambiguous hierarchy path '{path}'. Specify an instanceId.";
+                        return null;
+                    }
+                    result = current.gameObject;
                 }
             }
 
-            return null;
+            return result;
         }
 
-        private static string GetHierarchyPath(GameObject go)
+        internal static string GetHierarchyPath(GameObject go)
         {
             var sb = new System.Text.StringBuilder(go.name);
             var parent = go.transform.parent;

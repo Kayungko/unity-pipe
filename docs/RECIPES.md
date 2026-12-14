@@ -17,6 +17,9 @@
 注意（数组字段名逐命令核对，别猜）：
 - `eval` 回包里的 `output` 字段**恒为 null**（留给 stdout），别读它。
 - `get_scene_hierarchy` 的节点数组字段是 **`roots`**（不是 `nodes`）。
+- UPM `0.6.0-2022.59` 起，先用 `upipe help get_scene_hierarchy --project-path DIR --json` 核对目标 Editor 的参数。旧包只支持整场景查询，精确目标可先用 `find_gameobjects`。
+- 先读一层再展开。例如 `upipe exec get_scene_hierarchy --set root=/Canvas/Panel --set depth=1 --set include_components=false --project-path DIR --json`。深度 0 只返回根，省略深度会展开完整子树。仅被截断的节点含 `childCount`。关闭组件后省略 `components`。
+- 查 Prefab 时将上例的根替换为 `--set root=Assets/Panel.prefab`，或 `--set root=Assets/Panel.prefab:/Panel/Button`。保留完整根名以区分同名子节点。不要同时传 `path`。场景路径重名时核对候选后用当前实例 ID 查询，重载后重新定位。
 - `find_gameobjects` 的结果数组字段是 **`gameObjects`**（+`count`）——实测正常工作（此前误报"name 过滤不命中"是调用方读错了字段名）。
 
 ## 2. 三种守门模式（写命令拒绝的判据必须三查）
