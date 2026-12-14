@@ -120,6 +120,25 @@ Windows Player 会在产物目录写入连接文件。若要操作已运行的�
 
 若工作流失败，先保留本次 JSON 和步骤报告。对缺少成功回执的序列执行 `--resume` 会返回 30，且可能更新步骤目录中的 `error.json`。先核对现场，再决定是否另起一次运行。
 
+### 离线报告交付与复核
+
+使用 v0.9.4 的本地命令导出单次 `sequence` 归档。输入为含 `report.json` 的目录。可用旧版归档，无需连接 Editor 或启动 Player。以下示例采用工作流第一步生成的报告。
+
+```powershell
+$reportDir = Join-Path $reports '001-sequence/report'
+$html = Join-Path $reports 'review.html'
+upipe report-export --report-dir $reportDir --output $html --json
+Get-FileHash -Algorithm SHA256 -LiteralPath $html
+```
+
+输出必须是新建的 `.html` 文件，父目录须存在。导出成功退出 0。核对 `data.sha256`、`bytes`、`steps` 和 `screenshots`。原序列的结果见 `sequenceStatus`、`sequenceExitCode` 和 `failedStep`，例如导出像素断言失败的报告仍可成功，原序列退出码为 20。用法错误返回 2。归档无效、PNG 损坏或被替换、写入失败等返回 20。只接受目录内对应步骤的 `step-NNN.png` 常规文件，JSON 上限 16 MiB，PNG 合计上限 64 MiB，单图最多 16777216 像素。
+
+新采集的图片在 `report.json` 记录 `imageSha256`。导出时逐张校验，`verifiedScreenshots` 只计有原始摘要且匹配的图片。旧归档没有原始摘要时，只能检查 PNG 并计算当前摘要。未采集到的步骤保留缺图提示。已记录的图片引用丢失则停止导出。工具不重放步骤，不会用其他画面补图。
+
+分享前检查截图、选择器、结果与错误文本中的敏感内容。Console 默认不包含在单文件内，确认需要后可加 `--include-logs`。保留原始归档供追溯。
+
+接收端只复制 HTML 到另一台机器的空目录，核对文件 SHA256。断网后用浏览器打开，记录系统和浏览器版本、步骤数、原退出码与图片数量。点击失败步骤，检查原因、帧号、截图来源和展开后的 PNG 摘要。点击图片可切换显示高度。对比一份成功报告和一份失败报告，记录超时、取消时缺图提示。单机换目录或换浏览器的结果单独记录。
+
 ### 隐藏开发包的截图
 
 操作序列报告会请求允许重渲染。单独调用时，先用 `runtime_screenshot` 读取原画面。如果隐藏窗口返回全透明空帧，且允许重新渲染场景，可显式开启回退。

@@ -61,6 +61,8 @@ CLI v0.5.5 搭配 Pipeline `0.6.0-2022.44`。用 `--report-dir` 指定尚不存�
 upipe sequence --player-path $playerDir --file .\steps.json --report-dir .\run-01 --timeout 60s --json
 ```
 
+要给另一台电脑查看，使用 v0.9.4 的 `upipe report-export --report-dir .\run-01 --output .\run-01.html --json`。只需传输一个 HTML 文件。PNG 保留原始字节，默认省略 Console。导出成功后仍需查看 `data.sequenceExitCode` 判断原操作结果。详见[离线报告交付与复核](docs/WORKFLOWS.md#离线报告交付与复核)。
+
 也可以改用 `--project-path $project`。复制整个目录后用浏览器打开 `index.html`。页面按步骤展示结果、PNG 和自上次读取以来的 Console 日志（每步最近 200 条，可能含其他脚本的输出），失败时直接跳到失败步骤。程序可读取同目录的 `report.json`。报告可能含屏幕内容、输入文本及日志，分享前请检查。
 
 检查 `data.report` 或 `error.data.report`。其中 `status` 为 `complete` 或 `partial`，表示归档完整性。操作结果仍以原退出码和步骤状态为准。采集计入整体超时，可能影响步骤间隔。取消、断连或操作结果未知时保留前面的证据，标注缺失项，不重发操作。已有报告目录在执行前拒绝（退出码 2）。
