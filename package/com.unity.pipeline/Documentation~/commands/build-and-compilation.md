@@ -136,7 +136,7 @@ Force a script recompile (works while unfocused/minimized). Poll recompile_statu
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `focus` | bool | false | Bring the Editor to the foreground before compiling. |
-| `strict` | bool | false | Compile all scripts in Edit Mode and count compiler warnings as failures. Returns a `runId` for polling. |
+| `strict` | bool | false | Refresh the AssetDatabase and compile all scripts in Edit Mode, including new files. Compiler warnings count as failures. Returns a `runId` for polling. |
 
 **Returns:** `object`
 **Notes:** `MainThreadRequired = true`. Async — poll `recompile_status` until status is `completed` or `up_to_date`. Check `failed` on a completed result and read compiler diagnostics from `errors`. An unchanged project with unresolved compiler errors still reports `completed` with `failed: true`. A successful compile triggers a domain reload.

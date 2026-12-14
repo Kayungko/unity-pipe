@@ -100,6 +100,9 @@ namespace Unity.Pipeline.Editor.Commands
                         FileShare.ReadWrite | FileShare.Delete);
                     s_StrictLogOffset = s_StrictLog.Seek(0, SeekOrigin.End);
                     WriteStrictStatus("triggered", Array.Empty<string>(), Array.Empty<object>());
+                    // Refresh discovers new files and may queue an incremental compilation.
+                    // Request the clean build last so Unity keeps the full set of assemblies.
+                    AssetDatabase.Refresh();
                     CompilationPipeline.RequestScriptCompilation(RequestScriptCompilationOptions.CleanBuildCache);
                     return new { status = "triggered", runId };
                 }

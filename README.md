@@ -593,7 +593,7 @@ upipe commands                                      # 浏览当前编辑器支�
 自定义命令可用 `PipelineCommandResult` 返回结构化失败和分级日志。`upipe exec` 和 `upipe job` 接收 `--log-level` 与 `--log-format json`，命令日志在结果就绪时写到 stderr。连接本地开发 Player 时，提交、等待和取消任务均使用同一个 `--player-path`。用法见 [自定义命令文档](package/com.unity.pipeline/Documentation~/creating-commands.md#structured-outcomes-and-logs)。
 
 `upipe recompile` 等待编译结果，失败时退出 `20`，编译诊断见 `error.data.errors`。`--no-wait` 只提交请求，使用 `recompile_status` 查看编译结果。
-在常驻 Editor 上使用 `upipe recompile --strict --json`（Pipeline `0.6.0-2022.38` 起）强制全量编译。即使文件未改动，编译警告也会返回 `20`，位置和消息在 `error.data.warnings`。严格模式等待完整结果，需要 Editor 处于 Edit Mode。v0.9.3 起，同步编译在收到带 Run ID 的成功编译结果后还会等待同一 Editor 的新域就绪。无需编译的 `up_to_date` 立即返回。`--no-wait` 保留原行为。编译状态查询遇到 401 时，仅在同一实例的连接信息更新后重查一次，认证仍失败返回 12，提交回执丢失时禁止自动重发。
+在常驻 Editor 上使用 `upipe recompile --strict --json`（Pipeline `0.6.0-2022.38` 起）强制全量编译。Pipeline `0.6.0-2022.58` 起，后台 Editor 会在本次编译中导入新脚本。旧版先运行普通 `recompile` 导入新文件，再执行严格检查。即使文件未改动，编译警告也会返回 `20`，位置和消息在 `error.data.warnings`。严格模式等待完整结果，需要 Editor 处于 Edit Mode。v0.9.3 起，同步编译在收到带 Run ID 的成功编译结果后还会等待同一 Editor 的新域就绪。无需编译的 `up_to_date` 立即返回。`--no-wait` 保留原行为。编译状态查询遇到 401 时，仅在同一实例的连接信息更新后重查一次，认证仍失败返回 12，提交回执丢失时禁止自动重发。
 
 `upipe status` 的 `server.phase` 报告可识别的 Editor 阶段，`server.editorState` 包含 Auto Refresh 及会话内代码加载次数。写命令发出后连接丢失时，退出码为 `11` 且 `error.data.outcome` 为 `unknown`。先检查 Editor 状态或实际写入结果，再决定是否重新执行。
 
