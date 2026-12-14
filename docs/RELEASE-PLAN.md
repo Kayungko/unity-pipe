@@ -22,7 +22,7 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 
 当前发布基线为 [v0.9.3](https://github.com/Kayungko/unity-pipe/releases/tag/v0.9.3)，提交 `3c36664`，UPM 沿用 `0.6.0-2022.57`。同步编译按同一 Run ID 等待新域就绪，丢失写回执不重发。Windows 后台 Player 支持真实屏幕截图和同帧像素断言。[三平台 CLI CI](https://github.com/Kayungko/unity-pipe/actions/runs/49233933131) 和 [发布及 11 个附件回下载校验](https://github.com/Kayungko/unity-pipe/actions/runs/49234977717) 通过。
 
-先核对随包 Skill 与独立分发渠道的通用说明，按渠道验证签名、升级及复查。随后推进 v0.9.4。保持现有 `--json` 单信封和退出码，GPU 计数器继续暂缓。
+v0.9.4 开发包已完成异机离线报告、Windows 自托管 Runner 和独立 P4 已提交版本的读取验收。下一步按最终候选提交重建并回装，复核各渠道的 Skill 分发及下方八组验收。保持现有 `--json` 单信封和退出码，GPU 计数器继续暂缓。
 
 | 阶段 | 交付目标 | 验收标准 |
 | --- | --- | --- |
@@ -46,6 +46,26 @@ unity-pipe 的 v1.0 目标是在 **Windows x64 和 Unity 2022.3.23f1** 上，让
 
 - [公开合成样例](https://github.com/Kayungko/unity-pipe/actions/runs/49282065537)（`d53491b`）由 Windows 托管 Runner 构建 CLI 并导出，独立 Linux Runner 接收后用 Chrome 断网复核。成功、像素不符、超时、取消四份报告分别保留 0、20、21、22。每页只读取一个 HTML，31 张图片与发送端摘要一致。
 - 隔离 Unity 2022.3.23f1 Windows IL2CPP 的四份实际报告由 `86c1bd2` 导出，另经私有渠道传至 Linux 托管 Runner。Chrome 158 离线验证 4 份 HTML 及 31 张原图，失败链接定位第 7 步，屏幕原帧位置 (243,356) 读到 `#49E0A8`，与断言记录一致。浏览器置于离线模式，机器本身仍可连接 Actions 传输结果。
+
+### v0.9.4 Windows Runner 与独立 P4 验收（2026-12-14）
+
+Windows x64 使用 CLI `v0.9.4-dev.1`（`86c1bd2`）、UPM `0.6.0-2022.57` 和 Unity 2022.3.23f1。以下结果仅覆盖开发包，最终候选仍需三平台 CI 和同包回归。
+
+| 私仓一次性 Runner 用例 | 测试 | 构建 | Player | 退出码 |
+| --- | --- | --- | --- | --- |
+| NUnit 断言失败 | 1 失败 | 跳过 | 跳过 | 20 |
+| 构建预处理主动拒绝 | 3 通过 | 失败 | 跳过 | 20 |
+| 修正主相机后重跑 | EditMode 2、PlayMode 1 通过 | Windows IL2CPP 成功 | 第 1 帧场景就绪，第 9 帧截图，正常退出 | 0 |
+
+首次成功路径因样例相机缺少 `MainCamera` 标签而失败。修正后保存、重新打开场景并确认 `Camera.main`。从 Actions 回下载三份阶段报告和 NUnit，核对报告 SHA256、用例名和结果。640×480 PNG 与本机预跑及 Runner 本地原图逐字节一致。
+
+独立 P4 使用仅监听本机的 Unicode 服务和经典工作区。所有版本操作经 P4 Suite 执行。5 个已提交 CL、23 次 CLI 调用覆盖以下读取场景。
+
+- CL 1 建立含两个同名节点的 Prefab 和引用它的 Scene。CL 2 修改第二个节点及场景内独立节点的 `BoxCollider /m_Size/x`，差异和摘要记录 `0.625 → 0.5`。
+- CL 3 移动并重命名 Prefab 及其 `.meta`。GUID 不变，影响分析识别未修改的引用场景。按新路径追溯，第二个节点和场景字段定位到 CL 2，第一个节点仍为 `0.75`，定位到 CL 1。作者和时间与提交记录一致。旧节点路径、未序列化字段可区分，查询不存在的 CL 返回 20。
+- `repo-check` 在 CL 3 报缺少工程设置和包清单。CL 4 补齐设置、清单和锁文件后，定位到缺失的嵌入包清单。CL 5 补齐后返回 0，比较结果标记问题已解决。资产及其 `.meta` 共四个文件的 SHA256 前后一致，无待提交文件。未覆盖搁置 CL 和生产服务。
+
+已核对 Runner 注销、进程退出、端口释放、工程回收及 Hub、Editor 和 upipe 登记清理。证据在本机独立归档。
 
 ### v0.9.3 后台 UI 与视觉断言（2026-12-13）
 
