@@ -36,6 +36,7 @@ func All() []SubCommand {
 		OpenEditorCommand(),
 		WaitCommand(),
 		SequenceCommand(),
+		ReportExportCommand(),
 		DialogCommand(),
 		CommandsCommand(),
 		CommandHelp(),

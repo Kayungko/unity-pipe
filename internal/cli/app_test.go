@@ -233,6 +233,31 @@ func TestUnknownCommandExitCode(t *testing.T) {
 	}
 }
 
+func TestOfflineReportExportEnvelope(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "review.html")
+	report := `{"target":"Player","status":"disconnected","exitCode":11,"completed":0,"failedStep":1,
+		"message":"connection lost","steps":[{"index":1,"op":"click","status":"disconnected","outcome":"unknown"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "report.json"), []byte(report), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"report-export", "--json", "--report-dir", dir, "--output", out}
+	code, env := runCLI(t, args...)
+	if code != 0 || env["ok"] != true {
+		t.Fatal(code, env)
+	}
+	data := env["data"].(map[string]any)
+	if data["sequenceExitCode"] != float64(11) || data["sequenceStatus"] != "disconnected" || data["failedStep"] != float64(1) {
+		t.Fatal(data)
+	}
+	if code, env = runCLI(t, args...); code != 20 || env["ok"] != false {
+		t.Fatal("duplicate output", code, env)
+	}
+	if code, env = runCLI(t, "report-export", "--json"); code != 2 || env["ok"] != false {
+		t.Fatal("missing flags", code, env)
+	}
+}
+
 func TestSchemaAdvertisedInvocations(t *testing.T) {
 	code, env := runCLI(t, "schema", "--json")
 	if code != 0 {

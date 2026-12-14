@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{if .Standalone}}data:{{else}}'self' file:{{end}}; style-src 'unsafe-inline'">
 <title>upipe · {{.Target}} sequence · {{.Status}}</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1100px;padding:3vw;background:#f3f5f8;color:#172943;font:16px/1.5 system-ui,sans-serif}
@@ -11,10 +11,14 @@ nav a{padding:.2rem .55rem;background:#edf2f8;border-radius:5px}nav .failed{back
 img{display:block;max-width:100%;max-height:420px;margin:.8rem auto;border:1px solid #ddd}summary{cursor:pointer;font-weight:600}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fa;padding:1rem;font:14px/1.55 monospace}
 .warn{color:#982d18;overflow-wrap:anywhere}small{color:#516681}details{margin:.6rem 0}
+small{overflow-wrap:anywhere}article:target{outline:3px solid #619bd4}article{scroll-margin-top:1rem}
+.zoom{display:block;cursor:zoom-in}.zoom input{position:absolute;opacity:0}.zoom input:focus-visible+img{outline:3px solid #619bd4}
+.zoom input:checked+img{max-height:none;cursor:zoom-out}
 </style></head><body>
 <header class="{{.Status}}">
-<small>UPIPE &nbsp; / &nbsp; {{.Target}} &nbsp; / &nbsp; <a href="report.json">report.json</a></small>
+<small>UPIPE &nbsp; / &nbsp; {{.Target}} &nbsp; / &nbsp; {{if .Standalone}}Offline report · {{len .Images}} screenshots · Console {{if .IncludeLogs}}included{{else}}omitted{{end}}{{else}}<a href="report.json">report.json</a>{{end}}</small>
 <h1>Sequence {{.Status}}</h1>
+{{if and .Standalone (lt .Verified (len .Images))}}<small>Original SHA256 available for {{.Verified}} of {{len .Images}} screenshots. The other digests were first computed during export.</small>{{end}}
 <p>{{.Completed}} completed · Exit {{.ExitCode}}{{if .FailedStep}} · <a href="#step-{{.FailedStep}}">Failed step {{.FailedStep}}</a>{{end}}</p>
 {{if .Message}}<p class="warn">{{.Message}}</p>{{end}}
 <nav>{{range .Steps}}<a {{if ne .Status "completed"}}class="failed"{{end}} href="#step-{{.Index}}">{{.Index}} {{.Op}}</a>{{end}}</nav>
@@ -22,11 +26,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fa;padding:1rem;
 {{range .Steps}}<article id="step-{{.Index}}" class="{{.Status}}">
 <h2>{{.Index}} · {{.Op}} &nbsp; {{.Status}}{{if .Outcome}} · {{.Outcome}}{{end}}</h2>
 <small>{{.ElapsedMS}} ms &nbsp; {{.Selector}}</small>
+{{if and (eq .Index $.FailedStep) $.Message}}<p class="warn">{{$.Message}}</p>{{end}}
 {{range .Notes}}<p class="warn">{{.}}</p>{{end}}
-{{if .Image}}<a href="{{.Image}}"><img loading="lazy" src="{{.Image}}" alt="Screen after step {{.Index}}"></a>
-<small>{{.Image}}{{if .Frame}} · Player frame {{.Frame}}{{end}} · {{if eq .Source "rerender"}}Camera re-render (empty screen buffer){{else}}Screen{{end}}</small>{{end}}
+{{if .Image}}{{if $.Standalone}}<label class="zoom"><input type="checkbox" aria-label="Expand screenshot {{.Index}}"><img src="{{index $.Images .Index}}" alt="Screen after step {{.Index}}"></label>
+{{else}}<a href="{{.Image}}"><img loading="lazy" src="{{.Image}}" alt="Screen after step {{.Index}}"></a>{{end}}
+<small>{{.Image}}{{if .Frame}} · {{$.Target}} frame {{.Frame}}{{end}} · {{if eq .Source "rerender"}}Camera re-render (empty screen buffer){{else}}Screen{{end}}</small>
+{{if $.Standalone}}<details><summary>PNG SHA256</summary><pre>{{.ImageSHA256}}</pre></details>{{end}}
+{{else if $.Standalone}}<p class="warn">No screenshot recorded for this step.</p>{{end}}
 <details {{if ne .Status "completed"}}open{{end}}><summary>Result</summary><pre>{{pretty .Result}}</pre></details>
-<details><summary>Console ({{len .Logs}})</summary>{{range .Logs}}<pre>{{.TimestampUTC}} · {{.Level}} · {{.Message}}
-{{.StackTrace}}</pre>{{end}}</details>
+{{if $.IncludeLogs}}<details><summary>Console ({{len .Logs}})</summary>{{range .Logs}}<pre>{{.TimestampUTC}} · {{.Level}} · {{.Message}}
+{{.StackTrace}}</pre>{{end}}</details>{{end}}
 </article>{{end}}
 </body></html>

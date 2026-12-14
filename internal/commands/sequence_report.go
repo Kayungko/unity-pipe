@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -26,13 +27,14 @@ type sequenceReport struct {
 
 type archivedStep struct {
 	stepReport
-	ElapsedMS int64          `json:"elapsedMs"`
-	Selector  string         `json:"selector,omitempty"`
-	Image     string         `json:"image,omitempty"`
-	Source    string         `json:"source,omitempty"`
-	Frame     int            `json:"frame,omitempty"`
-	Logs      []consoleEntry `json:"logs"`
-	Notes     []string       `json:"notes,omitempty"`
+	ElapsedMS   int64          `json:"elapsedMs"`
+	Selector    string         `json:"selector,omitempty"`
+	Image       string         `json:"image,omitempty"`
+	ImageSHA256 string         `json:"imageSha256,omitempty"`
+	Source      string         `json:"source,omitempty"`
+	Frame       int            `json:"frame,omitempty"`
+	Logs        []consoleEntry `json:"logs"`
+	Notes       []string       `json:"notes,omitempty"`
 }
 
 type sequenceArchive struct {
@@ -157,6 +159,7 @@ func (a *sequenceArchive) saveCapture(step *archivedStep, capture *sequenceCaptu
 		return err
 	}
 	step.Image, step.Frame = name, capture.Frame
+	step.ImageSHA256 = fmt.Sprintf("%x", sha256.Sum256(capture.Base64))
 	step.Source = capture.Source
 	if step.Source == "rerender" {
 		a.summary.Rerendered++
@@ -241,6 +244,6 @@ func (a *sequenceArchive) finish(out sequenceResult, message string, code int) {
 	data, err := json.MarshalIndent(a, "", "  ")
 	record("report.json", data, err)
 	var page bytes.Buffer
-	err = sequenceTemplate.Execute(&page, a)
+	err = sequenceTemplate.Execute(&page, sequencePage{sequenceArchive: a, IncludeLogs: true})
 	record("index.html", page.Bytes(), err)
 }
