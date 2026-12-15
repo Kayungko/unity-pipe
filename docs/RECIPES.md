@@ -17,7 +17,58 @@
 注意（数组字段名逐命令核对，别猜）：
 - `eval` 回包里的 `output` 字段**恒为 null**（留给 stdout），别读它。
 - `get_scene_hierarchy` 的节点数组字段是 **`roots`**（不是 `nodes`）。
+- UPM `0.6.0-2022.59` 起，先用 `upipe help get_scene_hierarchy --project-path DIR --json` 核对目标 Editor 的参数。旧包只支持整场景查询，精确目标可先用 `find_gameobjects`。
+- 先读一层再展开。例如 `upipe exec get_scene_hierarchy --set root=/Canvas/Panel --set depth=1 --set include_components=false --project-path DIR --json`。深度 0 只返回根，省略深度会展开完整子树。仅被截断的节点含 `childCount`。关闭组件后省略 `components`。
+- 查 Prefab 时将上例的根替换为 `--set root=Assets/Panel.prefab`，或 `--set root=Assets/Panel.prefab:/Panel/Button`。保留完整根名以区分同名子节点。不要同时传 `path`。场景路径重名时核对候选后用当前实例 ID 查询，重载后重新定位。
 - `find_gameobjects` 的结果数组字段是 **`gameObjects`**（+`count`）——实测正常工作（此前误报"name 过滤不命中"是调用方读错了字段名）。
+
+### 精确定位场景节点和 Prefab 组件
+
+UPM `0.6.0-2022.60` 起，先用 `upipe help resolve_target --project-path DIR --json` 核对入口。旧包用 `find_gameobjects` 核对场景候选，不能区分时停止写入。
+
+```text
+upipe exec resolve_target --set path=/Panel/Twin --set scene=Assets/Menu.unity --set component=BoxCollider --set field=m_Size.x --project-path DIR --json
+upipe exec resolve_target --set path=Assets/Panel.prefab:/Panel/Inner/Twin --set component=BoxCollider --project-path DIR --json
+```
+
+- 读取 `data.result.status` 和 `candidates`。查询成功也可能是 `not_found` 或 `ambiguous`。对照 `sourcePath`、`siblingIndices`、`componentIndex`（同类型匹配中的零基序号）和字段值，不能按返回顺序猜选。Prefab 冒号后要包含根名。
+- 选定后，在原查询上加 `--set global_id=候选的target` 复核。只用 `unique` 的非空 `target` 传给 `get_serialized_fields` 等入口。重载后重新复核，旧实例 ID、层级序号均不可作为写入依据。无有效 ID 或复核报错时停止并重新查询。
+- 只有场景组件可通过上述目标执行已获授权的场景修改。Prefab 源资产走专用命令。通用组件入口遇到重复组件、场景读写入口遇到重复路径会拒绝，避免操作第一个对象。
+
+### 同一组件多字段修改
+
+从 UPM `0.6.0-2022.61` 起，先用 `resolve_target` 确认组件、来源和全局 ID，再用 `get_serialized_fields` 读取预期原值。下例在 PowerShell 中预检外层 Prefab 上一个 BoxCollider 的两项修改，`$id` 为该资产中选定组件的 `target`，`$project` 为目标工程根目录。
+
+```powershell
+$changes = '[{"field":"m_Size.x","expected":1,"value":4},{"field":"m_IsTrigger","expected":false,"value":true}]'
+upipe exec set_serialized_fields --set "target=$id" --set prefab=Assets/Panel.prefab --set "changes=$changes" --project-path $project --json
+```
+
+- 默认仅预检，核对 `fields` 的 before、after 和 `sourcePath`。获得写入授权后，给同一次请求追加 `--set dry_run=false`。参数错误按 `changes[索引]` 定位，原值已变时先重新查询。
+- 同一组件只传一次，每项须含 `field`、`expected` 和 `value`。向量和数组写单个叶字段。引用采用全局 ID、含 `globalId` 的描述或 null。枚举原值沿用读取结果，数字新值默认表示索引，声明数值用 `enum_mode=value`。
+- 指定外层 Prefab 和该容器中的组件 ID 会写局部覆盖。修改嵌套源时重新查询源资产和组件 ID。只有实际写入并重载核对成功时 `saved` 才为 true。
+- 针对场景实例，改用该实例的组件 ID 并省略 `prefab`。命令只应用到场景，确认结果后另行显式保存。不要加入事务 batch。写回执丢失时先读取现状，不自动重发。
+
+### 场景实例修改前后截图
+
+`upipe open` 启动的新 Editor 使用 `-nographics`，复用已有 Editor 时取决于它的启动参数。需要截图时，使用已启用图形设备的 Editor。遇到 `No GPU` 停止截图，不要改用 `screenshot`，低于 `0.6.0-2022.62` 的包在没有图形设备时可能导致 Editor 崩溃。
+
+先查 `help screenshot --inputs` 和 `help capture_game_view --inputs`。以下两条命令择一使用，两者都是相机离屏渲染，不能验证 Overlay UI。
+
+- 要求截图放在工程根目录下且不导入资产时，先核对唯一启用的游戏相机就是目标相机。`screenshot` 的 `output` 相对工程根目录。回读 `path`、`width` 和 `height`。
+
+```powershell
+upipe exec screenshot --set view=game --set width=960 --set height=540 --set output=Screenshots/before.png --project-path $project --json
+```
+
+- 需要指定相机时，确认相机名称唯一。省略 `save_path` 可取回内联 PNG，由调用方写到工程外。该参数的相对路径基于创作根目录（`get_authoring_root`，默认 `Assets`）。只有获准创建资产时才传入，并检查 `savedPath`。下例默认会创建 `Assets/Screenshots/before.png`。
+
+```powershell
+upipe exec capture_game_view --set source=camera --set camera=SignalCamera --set width=960 --set height=540 --set save_path=Screenshots/before.png --project-path $project --json
+```
+
+- 要求前后对照时，先确认基线截图成功。完成预检、单次写入和回读后，仅保存获准的场景。重开后按原 `global_id` 复核目标、字段值和同名节点，再用相同相机及尺寸另存 `Screenshots/after.png`。
+- 写回执为 `outcome_unknown` 时，先重新定位并读取实际字段。区分已应用和已保存，不能用命令超时推断写入失败，也不要重发写入。
 
 ## 2. 三种守门模式（写命令拒绝的判据必须三查）
 

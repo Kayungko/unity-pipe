@@ -63,13 +63,16 @@ Set which open scene is the active scene (new objects are created in the active 
 **Notes:** Blocked during Play mode.
 
 ### `get_scene_hierarchy`
-Return the GameObject tree of an open scene (or the active scene). Each node carries instanceId + hierarchyPath usable by GameObject commands.
+Read an open scene, one scene subtree or a saved Prefab without changing selection or opening the asset for editing.
 
 | Parameter | Required | Default | Description |
 |-----------|----------|---------|-------------|
-| `path` | no | `–` | Path of the open scene to snapshot (authoring-root relative; Assets/ prefix and .unity optional). Omit for the active scene. |
+| `path` | no | active scene | Open scene path. Mutually exclusive with `root`. |
+| `root` | no | all scene roots | ObjectRef such as `/Canvas/Panel`, an instance ID, `Assets/Panel.prefab` or `Assets/Panel.prefab:/Panel/Button`. Use an instance ID to disambiguate scene names in the current session. |
+| `depth` | no | unlimited | Non-negative levels below each returned root. Zero returns only the roots. |
+| `include_components` | no | true | Set false to skip component discovery and omit the field. |
 
-**Returns:** `SceneHierarchy`
+**Returns:** `SceneHierarchy`. Nodes retain full hierarchy paths, sibling order and inactive children. Only truncated branches have `childCount` (direct children omitted). For a Prefab, `scenePath` identifies the containing asset and `isActive` and `isDirty` are false. Combine the asset path, a colon and a node's full hierarchy path to address that Prefab child.
 
 ### `add_scene_to_build`
 Add a scene to the Build Settings scene list (idempotent). Optionally enable it.

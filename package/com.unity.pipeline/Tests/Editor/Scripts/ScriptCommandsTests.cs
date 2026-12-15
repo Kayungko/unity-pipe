@@ -717,5 +717,97 @@ namespace Unity.Pipeline.Tests.Editor.Scripts
             Assert.AreEqual("Name Probe", m_Target.name);
         }
     }
+
+    class MultiFieldEditTests
+    {
+        const string Changes = @"[{""field"":""m_Size.x"",""expected"":1,""value"":4},
+                                   {""field"":""m_IsTrigger"",""expected"":false,""value"":true}]";
+        string m_Path;
+        string m_Id;
+        GameObject m_Root;
+        UnityEngine.SceneManagement.Scene m_Scene;
+
+        [SetUp]
+        public void SetUp()
+        {
+            m_Path = AssetDatabase.GenerateUniqueAssetPath("Assets/FieldsProbe.prefab");
+            m_Scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+            var go = new GameObject("FieldsProbe");
+            UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, m_Scene);
+            go.AddComponent<BoxCollider>();
+            go.AddComponent<BoxCollider>();
+            m_Root = PrefabUtility.SaveAsPrefabAsset(go, m_Path);
+            var target = m_Root.GetComponents<BoxCollider>()[1];
+            m_Id = GlobalObjectId.GetGlobalObjectIdSlow(target).ToString();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (m_Scene.IsValid())
+                UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(m_Scene);
+            AssetDatabase.DeleteAsset(m_Path);
+        }
+
+        [Test]
+        public void PreviewDoesNotSave()
+        {
+            var before = System.IO.File.ReadAllBytes(m_Path);
+            SerializedFieldCommands.SetSerializedFields(m_Id, Newtonsoft.Json.Linq.JArray.Parse(Changes), m_Path);
+            CollectionAssert.AreEqual(before, System.IO.File.ReadAllBytes(m_Path));
+            Assert.AreEqual(1f, m_Root.GetComponents<BoxCollider>()[1].size.x);
+        }
+
+        [Test]
+        public void SavesOnlyTheSelectedComponentAndRejectsStaleReplay()
+        {
+            var changes = Newtonsoft.Json.Linq.JArray.Parse(Changes);
+            SerializedFieldCommands.SetSerializedFields(m_Id, changes, m_Path, false);
+            var contents = PrefabUtility.LoadPrefabContents(m_Path);
+            try
+            {
+                var boxes = contents.GetComponents<BoxCollider>();
+                Assert.AreEqual(1f, boxes[0].size.x);
+                Assert.IsFalse(boxes[0].isTrigger);
+                Assert.AreEqual(4f, boxes[1].size.x);
+                Assert.IsTrue(boxes[1].isTrigger);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(contents);
+            }
+            var bytes = System.IO.File.ReadAllBytes(m_Path);
+            Assert.Throws<ArgumentException>(() => SerializedFieldCommands.SetSerializedFields(m_Id, changes, m_Path, false));
+            CollectionAssert.AreEqual(bytes, System.IO.File.ReadAllBytes(m_Path));
+        }
+
+        [TestCase("missing")]
+        [TestCase("type")]
+        [TestCase("expected")]
+        [TestCase("duplicate")]
+        public void RejectsSecondChangeWithoutSavingTheFirst(string reason)
+        {
+            var changes = Newtonsoft.Json.Linq.JArray.Parse(Changes);
+            if (reason == "missing") changes[1]["field"] = "absent";
+            if (reason == "type") changes[1]["value"] = 1;
+            if (reason == "expected") changes[1]["expected"] = true;
+            if (reason == "duplicate") changes[1]["field"] = "m_Size.x";
+            var before = System.IO.File.ReadAllBytes(m_Path);
+            var ex = Assert.Throws<ArgumentException>(() =>
+                SerializedFieldCommands.SetSerializedFields(m_Id, changes, m_Path, false));
+            StringAssert.Contains("changes[1]", ex.Message);
+            CollectionAssert.AreEqual(before, System.IO.File.ReadAllBytes(m_Path));
+        }
+
+        [Test]
+        public void RequiresExplicitOwnerAndStableId()
+        {
+            var changes = Newtonsoft.Json.Linq.JArray.Parse(Changes);
+            Assert.Throws<ArgumentException>(() => SerializedFieldCommands.SetSerializedFields(m_Id, changes, dryRun: false));
+            Assert.Throws<ArgumentException>(() =>
+                SerializedFieldCommands.SetSerializedFields(m_Id, changes, "Assets/Other.prefab", false));
+            Assert.Throws<ArgumentException>(() => SerializedFieldCommands.SetSerializedFields("1234", changes, m_Path, false));
+        }
+    }
 }
 #endif

@@ -2395,7 +2395,23 @@ namespace Unity.Pipeline
                     var token = parametersJson[paramName];
                     try
                     {
+                        if (paramInfo.StrictInput)
+                        {
+                            // Preserve omitted defaults, but never round fractional JSON numbers
+                            // to a depth or turn a supplied blank handle into an unscoped query.
+                            var type = Nullable.GetUnderlyingType(paramInfo.ParameterType) ?? paramInfo.ParameterType;
+                            if (token == null || token.Type == JTokenType.Null ||
+                                (token.Type == JTokenType.String && string.IsNullOrWhiteSpace(token.Value<string>())))
+                                throw new ArgumentException("Omit this argument or supply a non-empty value.");
+                            if (type == typeof(int) && token.Type != JTokenType.Integer && token.Type != JTokenType.String)
+                                throw new ArgumentException("Expected an integer.");
+                            if (type == typeof(bool) && token.Type != JTokenType.Boolean && token.Type != JTokenType.String)
+                                throw new ArgumentException("Expected a boolean.");
+                        }
+
                         jsonValue = ConvertParameterToken(token, paramInfo.ParameterType);
+                        if (paramInfo.StrictInput && jsonValue == null)
+                            throw new ArgumentException("Invalid value.");
 
                         // A converter can DECLINE a token by returning null instead of throwing —
                         // ObjectRefConverter does exactly that for unsupported kinds, so

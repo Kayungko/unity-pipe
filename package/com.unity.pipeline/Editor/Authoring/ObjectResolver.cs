@@ -1,5 +1,7 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Unity.Pipeline.Models;
 using UnityEditor;
 using UnityEngine;
@@ -24,6 +26,9 @@ namespace Unity.Pipeline.Editor.Authoring
         /// <param name="error">A human-readable reason on failure, or null on success.</param>
         /// <returns>True if the handle resolved.</returns>
         public static bool TryResolve(ObjectRef handle, out Object obj, out string error)
+            => TryResolve(handle, out obj, out error, requireUniquePath: false);
+
+        internal static bool TryResolve(ObjectRef handle, out Object obj, out string error, bool requireUniquePath)
         {
             obj = null;
             error = null;
@@ -92,7 +97,9 @@ namespace Unity.Pipeline.Editor.Authoring
                 }
 
                 // A bare relative string may actually be a scene hierarchy path with a dotted name.
-                var go = FindByHierarchyPath(raw);
+                var go = FindByHierarchyPath(raw, requireUniquePath, out error);
+                if (error != null)
+                    return false;
                 if (go != null)
                 {
                     obj = go;
@@ -152,7 +159,9 @@ namespace Unity.Pipeline.Editor.Authoring
             // 5. Scene hierarchy path.
             if (!string.IsNullOrEmpty(handle.HierarchyPath))
             {
-                var go = FindByHierarchyPath(handle.HierarchyPath);
+                var go = FindByHierarchyPath(handle.HierarchyPath, requireUniquePath, out error);
+                if (error != null)
+                    return false;
                 if (go != null)
                 {
                     obj = go;
@@ -264,46 +273,75 @@ namespace Unity.Pipeline.Editor.Authoring
             return current.gameObject;
         }
 
-        private static GameObject FindByHierarchyPath(string path)
+        // Follow every matching branch. Transform.Find would discard later siblings
+        // before we can compare the rest of the requested path.
+        internal static IEnumerable<GameObject> MatchPath(IEnumerable<GameObject> roots, string path)
         {
             var parts = path.Trim('/').Split('/');
-            if (parts.Length == 0 || string.IsNullOrEmpty(parts[0]))
-                return null;
+            if (parts.Any(string.IsNullOrEmpty))
+                return Enumerable.Empty<GameObject>();
 
-            for (int s = 0; s < SceneManager.sceneCount; s++)
+            var matches = roots.Where(go => go.name == parts[0]).ToList();
+            for (int i = 1; i < parts.Length && matches.Count > 0; i++)
             {
-                var scene = SceneManager.GetSceneAt(s);
-                if (!scene.isLoaded)
-                    continue;
+                var children = new List<GameObject>();
+                foreach (var parent in matches)
+                {
+                    foreach (Transform child in parent.transform)
+                        if (child.name == parts[i])
+                            children.Add(child.gameObject);
+                }
+                matches = children;
+            }
+            return matches;
+        }
 
-                foreach (var root in scene.GetRootGameObjects())
+        internal static IEnumerable<GameObject> OpenSceneRoots(string scenePath = null)
+        {
+            bool found = false;
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (!scene.isLoaded || (scenePath != null &&
+                    !string.Equals(scene.path, scenePath, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                found = true;
+                foreach (var go in scene.GetRootGameObjects())
+                    yield return go;
+            }
+            if (!found && scenePath != null)
+                throw new ArgumentException($"Scene '{scenePath}' is not open.");
+        }
+
+        private static GameObject FindByHierarchyPath(string path, bool requireUnique, out string error)
+        {
+            error = null;
+            // Preserve first-branch lookup for legacy callers outside precise authoring.
+            if (!requireUnique)
+            {
+                var parts = path.Trim('/').Split('/');
+                foreach (var root in OpenSceneRoots())
                 {
                     if (root.name != parts[0])
                         continue;
-
-                    var current = root.transform;
-                    var matched = true;
-                    for (int i = 1; i < parts.Length; i++)
-                    {
-                        var child = current.Find(parts[i]);
-                        if (child == null)
-                        {
-                            matched = false;
-                            break;
-                        }
-
-                        current = child;
-                    }
-
-                    if (matched)
-                        return current.gameObject;
+                    var node = root.transform;
+                    for (int i = 1; i < parts.Length && node != null; i++)
+                        node = node.Find(parts[i]);
+                    if (node != null)
+                        return node.gameObject;
                 }
+                return null;
             }
 
+            var candidates = MatchPath(OpenSceneRoots(), path).Take(2).ToArray();
+            if (candidates.Length < 2)
+                return candidates.FirstOrDefault();
+
+            error = $"Ambiguous hierarchy path '{path}'. Use resolve_target to select a specific object.";
             return null;
         }
 
-        private static string GetHierarchyPath(GameObject go)
+        internal static string GetHierarchyPath(GameObject go)
         {
             var sb = new System.Text.StringBuilder(go.name);
             var parent = go.transform.parent;

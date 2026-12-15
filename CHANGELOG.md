@@ -4,8 +4,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- UPM `0.6.0-2022.61` 新增 `set_serialized_fields`。一次预检同一组件的多项原值、类型和引用，明确提交后统一应用。场景由调用方另行保存，Prefab 一次保存后重新加载核对。校验失败时恢复文件和受影响的实例覆盖。
+- UPM `0.6.0-2022.60` 增加只读 `resolve_target`，按场景或 Prefab 路径列出同名节点和重复组件，支持字段回读与重载后按全局 ID 复核。GameObject、组件和序列化字段的相关读写命令遇到歧义时返回失败。场景修改命令拒绝直接修改持久化的 Prefab 对象。
+- UPM `0.6.0-2022.59` 的 `get_scene_hierarchy` 支持从场景节点、Prefab 或其子节点开始查询。用 `depth` 限制层数，传 `include_components=false` 跳过组件枚举。无参和只传 `path` 时保留原有返回结构。
+
 ### Fixed
 
+- `upipe exec screenshot` 遇到无相机、参数无效等明确的 `result.success=false` 时返回退出码 20，并将原始结果保留在 `error.data`。正常截图仍返回 0。
+- UPM `0.6.0-2022.62` 修复了无图形设备时 `screenshot` 调用 `Camera.Render()` 可能导致 Unity 2022.3 Editor 崩溃的问题。此时命令返回失败，退出码为 20。
 - Unity 2022.3 后台 Editor 的 `recompile --strict` 可能遗漏尚未导入的新脚本。UPM `0.6.0-2022.58` 会先导入变更，再请求全量编译。脚本错误和其他程序集中的编译警告均返回退出码 20。仅因警告失败时，CLI 会等待域重载，避免后续命令发往正在退出的旧域。
 
 ### Changed

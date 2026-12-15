@@ -1,0 +1,490 @@
+diff --git a/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md b/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
+index 206e73d..d496232 100644
+--- a/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
++++ b/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
+@@ -18,6 +18,8 @@ With CLI v0.6.1 use `upipe help <name> --inputs --json` on the selected target.
+
+ Pipeline 0.6.0-2022.56 describes `ObjectRef` alternatives in `anyOf`. For `get_serialized_fields`, use a path or structured target such as `{"target":{"path":"Assets/Card.prefab"},"component":"CanvasGroup","field":"m_Alpha"}`. Supply the component for component fields on a GameObject. For sub-assets, use `guid` with `fileId` and send large IDs as decimal strings to avoid rounding. A bare integer selects a loaded instance. Only use null or an empty handle where the command permits omission.
+
++For large scene or Prefab trees, check `upipe help get_scene_hierarchy` on the target Editor. With UPM `0.6.0-2022.59` or later, start with `--set root=/Canvas/Panel --set depth=1 --set include_components=false`. Expand nodes with `childCount` selectively. For saved Prefabs use `root=Assets/Panel.prefab:/Panel/Button`. Supply either `path` or `root`. On older packages, use `find_gameobjects` for scene targets.
++
+ On Pipeline `0.6.0-2022.57` or later, read a GameObject’s own name with `get_serialized_fields` using `field="m_Name"` and no component. To discover saved Prefab children, read `m_Children` on the root Transform, then `m_GameObject` on a child Transform handle. Use the returned GameObject handle to read its name.
+
+ For a saved Prefab, `get_serialized_fields` can read the root using the asset path alone. When an edit is authorized, `set_prefab_serialized_field` requires a **string** target including the actual root name even for a root field (`Assets/Card.prefab:Card`). For a child, append its relative path (`Assets/Card.prefab:Card/Badge`). Verify the hierarchy first. After saving, read the field back from the asset. If the write outcome is unknown, check persisted state before considering another write.
+diff --git a/com.unity.pipeline/Documentation~/commands/scenes.md b/com.unity.pipeline/Documentation~/commands/scenes.md
+index 90b347c..7b1feff 100644
+--- a/com.unity.pipeline/Documentation~/commands/scenes.md
++++ b/com.unity.pipeline/Documentation~/commands/scenes.md
+@@ -63,13 +63,16 @@ Set which open scene is the active scene (new objects are created in the active
+ **Notes:** Blocked during Play mode.
+
+ ### `get_scene_hierarchy`
+-Return the GameObject tree of an open scene (or the active scene). Each node carries instanceId + hierarchyPath usable by GameObject commands.
++Read an open scene, one scene subtree or a saved Prefab without changing selection or opening the asset for editing.
+
+ | Parameter | Required | Default | Description |
+ |-----------|----------|---------|-------------|
+-| `path` | no | `–` | Path of the open scene to snapshot (authoring-root relative; Assets/ prefix and .unity optional). Omit for the active scene. |
++| `path` | no | active scene | Open scene path. Mutually exclusive with `root`. |
++| `root` | no | all scene roots | ObjectRef such as `/Canvas/Panel`, an instance ID, `Assets/Panel.prefab` or `Assets/Panel.prefab:/Panel/Button`. Use an instance ID to disambiguate scene names in the current session. |
++| `depth` | no | unlimited | Non-negative levels below each returned root. Zero returns only the roots. |
++| `include_components` | no | true | Set false to skip component discovery and omit the field. |
+
+-**Returns:** `SceneHierarchy`
++**Returns:** `SceneHierarchy`. Nodes retain full hierarchy paths, sibling order and inactive children. Only truncated branches have `childCount` (direct children omitted). For a Prefab, `scenePath` identifies the containing asset and `isActive` and `isDirty` are false. Combine the asset path, a colon and a node's full hierarchy path to address that Prefab child.
+
+ ### `add_scene_to_build`
+ Add a scene to the Build Settings scene list (idempotent). Optionally enable it.
+diff --git a/com.unity.pipeline/Editor/Authoring/ObjectResolver.cs b/com.unity.pipeline/Editor/Authoring/ObjectResolver.cs
+index 8e9d976..0bc2f32 100644
+--- a/com.unity.pipeline/Editor/Authoring/ObjectResolver.cs
++++ b/com.unity.pipeline/Editor/Authoring/ObjectResolver.cs
+@@ -24,6 +24,9 @@ namespace Unity.Pipeline.Editor.Authoring
+         /// <param name="error">A human-readable reason on failure, or null on success.</param>
+         /// <returns>True if the handle resolved.</returns>
+         public static bool TryResolve(ObjectRef handle, out Object obj, out string error)
++            => TryResolve(handle, out obj, out error, requireUniquePath: false);
++
++        internal static bool TryResolve(ObjectRef handle, out Object obj, out string error, bool requireUniquePath)
+         {
+             obj = null;
+             error = null;
+@@ -92,7 +95,9 @@ namespace Unity.Pipeline.Editor.Authoring
+                 }
+
+                 // A bare relative string may actually be a scene hierarchy path with a dotted name.
+-                var go = FindByHierarchyPath(raw);
++                var go = FindByHierarchyPath(raw, requireUniquePath, out error);
++                if (error != null)
++                    return false;
+                 if (go != null)
+                 {
+                     obj = go;
+@@ -152,7 +157,9 @@ namespace Unity.Pipeline.Editor.Authoring
+             // 5. Scene hierarchy path.
+             if (!string.IsNullOrEmpty(handle.HierarchyPath))
+             {
+-                var go = FindByHierarchyPath(handle.HierarchyPath);
++                var go = FindByHierarchyPath(handle.HierarchyPath, requireUniquePath, out error);
++                if (error != null)
++                    return false;
+                 if (go != null)
+                 {
+                     obj = go;
+@@ -264,8 +271,10 @@ namespace Unity.Pipeline.Editor.Authoring
+             return current.gameObject;
+         }
+
+-        private static GameObject FindByHierarchyPath(string path)
++        private static GameObject FindByHierarchyPath(string path, bool requireUnique, out string error)
+         {
++            error = null;
++            GameObject result = null;
+             var parts = path.Trim('/').Split('/');
+             if (parts.Length == 0 || string.IsNullOrEmpty(parts[0]))
+                 return null;
+@@ -285,7 +294,20 @@ namespace Unity.Pipeline.Editor.Authoring
+                     var matched = true;
+                     for (int i = 1; i < parts.Length; i++)
+                     {
++                        // Existing commands retain their first-match semantics. A scoped
++                        // snapshot must not silently choose between same-named siblings.
+                         var child = current.Find(parts[i]);
++                        if (requireUnique && child != null)
++                        {
++                            foreach (Transform sibling in current)
++                            {
++                                if (sibling != child && sibling.name == parts[i])
++                                {
++                                    error = $"Ambiguous hierarchy path '{path}' at '{parts[i]}'. Specify an instanceId.";
++                                    return null;
++                                }
++                            }
++                        }
+                         if (child == null)
+                         {
+                             matched = false;
+@@ -295,15 +317,23 @@ namespace Unity.Pipeline.Editor.Authoring
+                         current = child;
+                     }
+
+-                    if (matched)
++                    if (!matched)
++                        continue;
++                    if (!requireUnique)
+                         return current.gameObject;
++                    if (result != null)
++                    {
++                        error = $"Ambiguous hierarchy path '{path}'. Specify an instanceId.";
++                        return null;
++                    }
++                    result = current.gameObject;
+                 }
+             }
+
+-            return null;
++            return result;
+         }
+
+-        private static string GetHierarchyPath(GameObject go)
++        internal static string GetHierarchyPath(GameObject go)
+         {
+             var sb = new System.Text.StringBuilder(go.name);
+             var parent = go.transform.parent;
+diff --git a/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs b/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
+index bc07764..0c1ea31 100644
+--- a/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System;
+ using System.Collections.Generic;
+ using System.IO;
+@@ -193,34 +194,69 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+             return DescribeSceneAsset(scene.path);
+         }
+
+-        [CliCommand("get_scene_hierarchy", "Return the GameObject tree of an open scene (or the active scene). Each node carries instanceId + hierarchyPath usable by GameObject commands.", Effect = CommandEffect.ReadOnly, Tags = new[] { "scenes" })]
++        [CliCommand("get_scene_hierarchy", "Read an open scene or a subtree of a scene or Prefab. Limit depth and omit components to reduce the response.", Effect = CommandEffect.ReadOnly, Tags = new[] { "scenes" })]
+         public static SceneHierarchy GetSceneHierarchy(
+-            [CliArg("path", "Path of the open scene to snapshot (authoring-root relative; Assets/ prefix and .unity optional). Omit for the active scene.")] string path = null)
++            [CliArg("path", "Open scene path. Defaults to the active scene. Cannot be combined with root.")] string path = null,
++            [CliArg("root", "Scene GameObject or Prefab reference, e.g. /Canvas/Panel or Assets/Panel.prefab:/Panel/Button.", StrictInput = true)] ObjectRef root = null,
++            [CliArg("depth", "Child levels below each root. 0 returns only roots. Omit for all levels.", StrictInput = true)] int? depth = null,
++            [CliArg("include_components", "List component type names on returned nodes.", StrictInput = true)] bool includeComponents = true)
+         {
+-            // Read-only; safe in play mode.
++            if (depth < 0)
++                throw new ArgumentException("depth must be non-negative.");
++            if (root != null && !string.IsNullOrEmpty(path))
++                throw new ArgumentException("Specify either path or root, not both.");
++
++            if (root != null)
++            {
++                if (!ObjectResolver.TryResolve(root, out var obj, out var error, requireUniquePath: true))
++                    throw new ArgumentException(error);
++                if (!(obj is GameObject go))
++                    throw new ArgumentException("root must resolve to a scene GameObject or a Prefab.");
++
++                var asset = EditorUtility.IsPersistent(go);
++                var hierarchy = asset ? DescribePrefab(go) : DescribeOpenScene(go.scene);
++                var fullPath = ObjectResolver.GetHierarchyPath(go);
++                hierarchy.Roots.Add(BuildNode(go, fullPath, depth, includeComponents));
++                return hierarchy;
++            }
++
+             var scene = string.IsNullOrEmpty(path)
+                 ? SceneManager.GetActiveScene()
+                 : FindOpenScene(ResolveScenePath(path));
++            var snapshot = DescribeOpenScene(scene, path);
++            foreach (var go in scene.GetRootGameObjects())
++                snapshot.Roots.Add(BuildNode(go, "/" + go.name, depth, includeComponents));
++            return snapshot;
++        }
+
++        static SceneHierarchy DescribeOpenScene(Scene scene, string path = null)
++        {
+             if (!scene.IsValid() || !scene.isLoaded)
+                 throw new InvalidOperationException(
+                     string.IsNullOrEmpty(path)
+                         ? "No valid active scene to read."
+                         : $"Scene '{path}' is not open.");
+
+-            var active = SceneManager.GetActiveScene();
+-            var hierarchy = new SceneHierarchy
++            return new SceneHierarchy
+             {
+                 SceneName = scene.name,
+                 ScenePath = scene.path,
+                 IsDirty = scene.isDirty,
+-                IsActive = scene.handle == active.handle
++                IsActive = scene.handle == SceneManager.GetActiveScene().handle
+             };
++        }
+
+-            foreach (var root in scene.GetRootGameObjects())
+-                hierarchy.Roots.Add(BuildNode(root, "/" + root.name));
+-
+-            return hierarchy;
++        static SceneHierarchy DescribePrefab(GameObject go)
++        {
++            // For a nested instance report the containing Prefab, not the nested source.
++            var path = AssetDatabase.GetAssetPath(go.transform.root.gameObject);
++            if (string.IsNullOrEmpty(path) || !path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
++                throw new ArgumentException("root must resolve to a scene GameObject or a Prefab.");
++            return new SceneHierarchy
++            {
++                SceneName = Path.GetFileNameWithoutExtension(path),
++                ScenePath = path
++            };
+         }
+
+         #endregion
+@@ -398,7 +434,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+         private static bool PathsEqual(string a, string b) =>
+             string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+-        private static SceneHierarchyNode BuildNode(GameObject go, string hierarchyPath)
++        private static SceneHierarchyNode BuildNode(GameObject go, string hierarchyPath, int? depth, bool includeComponents)
+         {
+             var node = new SceneHierarchyNode
+             {
+@@ -406,7 +442,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+                 InstanceId = PipelineUtils.GetObjectId(go),
+                 HierarchyPath = hierarchyPath,
+                 ActiveSelf = go.activeSelf,
+-                Components = go.GetComponents<Component>()
++                Components = !includeComponents ? null : go.GetComponents<Component>()
+                     // A missing/broken script serializes as a null component; skip it rather than NRE.
+                     .Where(c => c != null)
+                     .Select(c => c.GetType().Name)
+@@ -414,10 +450,17 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+             };
+
+             var transform = go.transform;
++            if (depth == 0)
++            {
++                if (transform.childCount > 0)
++                    node.ChildCount = transform.childCount;
++                return node;
++            }
++
+             for (int i = 0; i < transform.childCount; i++)
+             {
+                 var child = transform.GetChild(i).gameObject;
+-                node.Children.Add(BuildNode(child, hierarchyPath + "/" + child.name));
++                node.Children.Add(BuildNode(child, hierarchyPath + "/" + child.name, depth - 1, includeComponents));
+             }
+
+             return node;
+@@ -426,3 +469,4 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+         #endregion
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/Editor/Commands/Scenes/SceneHierarchy.cs b/com.unity.pipeline/Editor/Commands/Scenes/SceneHierarchy.cs
+index be87333..e14f3d6 100644
+--- a/com.unity.pipeline/Editor/Commands/Scenes/SceneHierarchy.cs
++++ b/com.unity.pipeline/Editor/Commands/Scenes/SceneHierarchy.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System;
+ using System.Collections.Generic;
+ using Newtonsoft.Json;
+@@ -5,15 +6,15 @@ using Newtonsoft.Json;
+ namespace Unity.Pipeline.Editor.Commands.Scenes
+ {
+     /// <summary>
+-    /// Serializable snapshot of an open scene's GameObject tree, returned by
++    /// Serializable snapshot of a scene or Prefab tree, returned by
+     /// <c>get_scene_hierarchy</c>.
+     ///
+     /// WHY a dedicated tree type (rather than reusing <see cref="Unity.Pipeline.Models.AuthoringResult"/>):
+     /// the hierarchy is meant to be the *input* to GameObject-targeting commands. Every node carries
+-    /// a stable <see cref="SceneHierarchyNode.InstanceId"/> and a <see cref="SceneHierarchyNode.HierarchyPath"/>,
+-    /// either of which is directly accepted by
++    /// a loaded-object <see cref="SceneHierarchyNode.InstanceId"/> and a <see cref="SceneHierarchyNode.HierarchyPath"/>,
++    /// which identify scene objects for
+     /// <see cref="Unity.Pipeline.Models.ObjectRef"/> / <see cref="Unity.Pipeline.Editor.Authoring.ObjectResolver"/>.
+-    /// That lets an agent fetch the tree once and then address any node without a second round-trip.
++    /// For Prefab nodes, use the containing asset path followed by a colon and the hierarchy path.
+     /// The shape is kept intentionally small and JSON-friendly (no UnityEngine references) so it
+     /// survives the HTTP boundary cleanly.
+     /// </summary>
+@@ -24,7 +25,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+         [JsonProperty("sceneName")]
+         public string SceneName { get; set; }
+
+-        /// <summary>Project-relative scene asset path, or empty for an unsaved scene.</summary>
++        /// <summary>Scene or containing Prefab path, or empty for an unsaved scene.</summary>
+         [JsonProperty("scenePath")]
+         public string ScenePath { get; set; }
+
+@@ -71,12 +72,17 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+         [JsonProperty("activeSelf")]
+         public bool ActiveSelf { get; set; }
+
+-        /// <summary>Component type names attached to this GameObject (e.g. "Transform", "Camera").</summary>
+-        [JsonProperty("components")]
+-        public List<string> Components { get; set; } = new List<string>();
++        /// <summary>Number of direct children omitted at the depth limit.</summary>
++        [JsonProperty("childCount", NullValueHandling = NullValueHandling.Ignore)]
++        public int? ChildCount { get; set; }
++
++        /// <summary>Omitted when include_components is false.</summary>
++        [JsonProperty("components", NullValueHandling = NullValueHandling.Ignore)]
++        public List<string> Components { get; set; }
+
+         /// <summary>Child nodes.</summary>
+         [JsonProperty("children")]
+         public List<SceneHierarchyNode> Children { get; set; } = new List<SceneHierarchyNode>();
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs b/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
+index 8666df3..ee971ab 100644
+--- a/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
++++ b/com.unity.pipeline/Runtime/Common/BasePipelineServer.cs
+@@ -2395,7 +2395,23 @@ namespace Unity.Pipeline
+                     var token = parametersJson[paramName];
+                     try
+                     {
++                        if (paramInfo.StrictInput)
++                        {
++                            // Preserve omitted defaults, but never round fractional JSON numbers
++                            // to a depth or turn a supplied blank handle into an unscoped query.
++                            var type = Nullable.GetUnderlyingType(paramInfo.ParameterType) ?? paramInfo.ParameterType;
++                            if (token == null || token.Type == JTokenType.Null ||
++                                (token.Type == JTokenType.String && string.IsNullOrWhiteSpace(token.Value<string>())))
++                                throw new ArgumentException("Omit this argument or supply a non-empty value.");
++                            if (type == typeof(int) && token.Type != JTokenType.Integer && token.Type != JTokenType.String)
++                                throw new ArgumentException("Expected an integer.");
++                            if (type == typeof(bool) && token.Type != JTokenType.Boolean && token.Type != JTokenType.String)
++                                throw new ArgumentException("Expected a boolean.");
++                        }
++
+                         jsonValue = ConvertParameterToken(token, paramInfo.ParameterType);
++                        if (paramInfo.StrictInput && jsonValue == null)
++                            throw new ArgumentException("Invalid value.");
+
+                         // A converter can DECLINE a token by returning null instead of throwing —
+                         // ObjectRefConverter does exactly that for unsupported kinds, so
+diff --git a/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs b/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs
+index c0f32bb..a979e60 100644
+--- a/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs
++++ b/com.unity.pipeline/Runtime/Common/CliArgAttribute.cs
+@@ -40,6 +40,9 @@ namespace Unity.Pipeline.Commands
+         /// <summary>Exact string choices advertised for discovery. Binding is unchanged.</summary>
+         public string[] Choices { get; set; }
+
++        /// <summary>Reject blank, null and lossy scalar inputs when explicitly supplied.</summary>
++        public bool StrictInput { get; set; }
++
+         /// <summary>
+         /// Whether this dict-shaped parameter carries keys from a USER-DEFINED namespace
+         /// (e.g. serialized field names of arbitrary components), where a "token" key can
+diff --git a/com.unity.pipeline/Runtime/Common/CommandRegistry.cs b/com.unity.pipeline/Runtime/Common/CommandRegistry.cs
+index 87b4c17..b29fcea 100644
+--- a/com.unity.pipeline/Runtime/Common/CommandRegistry.cs
++++ b/com.unity.pipeline/Runtime/Common/CommandRegistry.cs
+@@ -330,7 +330,8 @@ namespace Unity.Pipeline.Commands
+
+                 yield return new CommandParameterInfo(name, description, required, param.ParameterType, defaultValue, arbitraryKeys)
+                 {
+-                    Choices = argAttr?.Choices
++                    Choices = argAttr?.Choices,
++                    StrictInput = argAttr?.StrictInput ?? false
+                 };
+             }
+         }
+diff --git a/com.unity.pipeline/Runtime/Common/ParameterInfo.cs b/com.unity.pipeline/Runtime/Common/ParameterInfo.cs
+index eb0209a..ead064c 100644
+--- a/com.unity.pipeline/Runtime/Common/ParameterInfo.cs
++++ b/com.unity.pipeline/Runtime/Common/ParameterInfo.cs
+@@ -34,6 +34,7 @@ namespace Unity.Pipeline.Commands
+         public object DefaultValue { get; }
+
+         internal string[] Choices { get; set; }
++        internal bool StrictInput { get; set; }
+
+         /// <summary>
+         /// Whether dict-shaped values of this parameter carry user-defined keys (e.g.
+diff --git a/com.unity.pipeline/Tests/Editor/Scenes/SceneCommandsTests.cs b/com.unity.pipeline/Tests/Editor/Scenes/SceneCommandsTests.cs
+index db0219f..f049a1c 100644
+--- a/com.unity.pipeline/Tests/Editor/Scenes/SceneCommandsTests.cs
++++ b/com.unity.pipeline/Tests/Editor/Scenes/SceneCommandsTests.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System.Collections;
+ using System.Linq;
+ using NUnit.Framework;
+@@ -176,6 +177,71 @@ namespace Unity.Pipeline.Tests.Editor.Scenes
+             Assert.AreEqual(child, resolvedByPath);
+         }
+
++        [Test]
++        public void GetSceneHierarchy_DepthIsRelativeAndComponentsAreOptional()
++        {
++            SceneCommands.CreateScene(ScenePath);
++            var outer = new GameObject("Outer");
++            var panel = new GameObject("Panel");
++            panel.transform.SetParent(outer.transform);
++            var inner = new GameObject("Inner");
++            inner.transform.SetParent(panel.transform);
++            inner.SetActive(false);
++            new GameObject("Label").transform.SetParent(inner.transform);
++            new GameObject("Leaf").transform.SetParent(panel.transform);
++
++            var handle = new Unity.Pipeline.Models.ObjectRef { HierarchyPath = "/Outer/Panel" };
++            var root = SceneCommands.GetSceneHierarchy(root: handle, depth: 0).Roots.Single();
++            Assert.AreEqual(2, root.ChildCount);
++            Assert.IsEmpty(root.Children);
++            Assert.Contains("Transform", root.Components);
++
++            var subtree = SceneCommands.GetSceneHierarchy(root: handle, depth: 1, includeComponents: false).Roots.Single();
++            Assert.IsNull(subtree.Components);
++            Assert.IsNull(subtree.ChildCount);
++            Assert.AreEqual(2, subtree.Children.Count);
++            Assert.AreEqual("/Outer/Panel/Inner", subtree.Children[0].HierarchyPath);
++            Assert.IsFalse(subtree.Children[0].ActiveSelf);
++            Assert.IsNull(subtree.Children[0].Components);
++            Assert.AreEqual(1, subtree.Children[0].ChildCount);
++            Assert.IsEmpty(subtree.Children[0].Children);
++            Assert.IsNull(subtree.Children[1].ChildCount);
++            Assert.AreEqual("Label", SceneCommands.GetSceneHierarchy(root: handle)
++                .Roots.Single().Children[0].Children.Single().Name);
++        }
++
++        [Test]
++        public void GetSceneHierarchy_RejectsAmbiguousAndInvalidRequests()
++        {
++            SceneCommands.CreateScene(ScenePath);
++            var parent = new GameObject("Panel");
++            new GameObject("Twin").transform.SetParent(parent.transform);
++            var second = new GameObject("Twin");
++            second.transform.SetParent(parent.transform);
++            var handle = new Unity.Pipeline.Models.ObjectRef { HierarchyPath = "/Panel/Twin" };
++            Assert.Throws<System.ArgumentException>(() => SceneCommands.GetSceneHierarchy(root: handle));
++            Assert.Throws<System.ArgumentException>(() => SceneCommands.GetSceneHierarchy(depth: -1));
++            var byId = new Unity.Pipeline.Models.ObjectRef { InstanceId = PipelineUtils.GetObjectId(second) };
++            Assert.Throws<System.ArgumentException>(() => SceneCommands.GetSceneHierarchy(ScenePath, byId));
++            Assert.AreEqual(byId.InstanceId, SceneCommands.GetSceneHierarchy(root: byId).Roots.Single().InstanceId);
++        }
++
++        [Test]
++        public void GetSceneHierarchy_PrefabChildPreservesAssetAndFullPath()
++        {
++            SceneCommands.CreateScene(ScenePath);
++            var root = new GameObject("Widget");
++            new GameObject("Widget").transform.SetParent(root.transform);
++            const string path = TestRoot + "/Widget.prefab";
++            PrefabUtility.SaveAsPrefabAsset(root, path);
++            var handle = new Unity.Pipeline.Models.ObjectRef { Path = path + ":/Widget/Widget" };
++            var tree = SceneCommands.GetSceneHierarchy(root: handle);
++            Assert.AreEqual(path, tree.ScenePath);
++            Assert.IsFalse(tree.IsActive);
++            Assert.AreEqual("/Widget/Widget", tree.Roots.Single().HierarchyPath);
++            Assert.IsEmpty(tree.Roots.Single().Children);
++        }
++
+         [Test]
+         public void ListOpenScenes_IncludesTheActiveScene()
+         {
+@@ -572,3 +638,4 @@ namespace Unity.Pipeline.Tests.Editor.Scenes
+
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 1d54416..3dc18f3 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.58",
++  "version": "0.6.0-2022.59",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

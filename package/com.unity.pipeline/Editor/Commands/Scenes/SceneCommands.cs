@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -193,34 +194,69 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
             return DescribeSceneAsset(scene.path);
         }
 
-        [CliCommand("get_scene_hierarchy", "Return the GameObject tree of an open scene (or the active scene). Each node carries instanceId + hierarchyPath usable by GameObject commands.", Effect = CommandEffect.ReadOnly, Tags = new[] { "scenes" })]
+        [CliCommand("get_scene_hierarchy", "Read an open scene or a subtree of a scene or Prefab. Limit depth and omit components to reduce the response.", Effect = CommandEffect.ReadOnly, Tags = new[] { "scenes" })]
         public static SceneHierarchy GetSceneHierarchy(
-            [CliArg("path", "Path of the open scene to snapshot (authoring-root relative; Assets/ prefix and .unity optional). Omit for the active scene.")] string path = null)
+            [CliArg("path", "Open scene path. Defaults to the active scene. Cannot be combined with root.")] string path = null,
+            [CliArg("root", "Scene GameObject or Prefab reference, e.g. /Canvas/Panel or Assets/Panel.prefab:/Panel/Button.", StrictInput = true)] ObjectRef root = null,
+            [CliArg("depth", "Child levels below each root. 0 returns only roots. Omit for all levels.", StrictInput = true)] int? depth = null,
+            [CliArg("include_components", "List component type names on returned nodes.", StrictInput = true)] bool includeComponents = true)
         {
-            // Read-only; safe in play mode.
+            if (depth < 0)
+                throw new ArgumentException("depth must be non-negative.");
+            if (root != null && !string.IsNullOrEmpty(path))
+                throw new ArgumentException("Specify either path or root, not both.");
+
+            if (root != null)
+            {
+                if (!ObjectResolver.TryResolve(root, out var obj, out var error, requireUniquePath: true))
+                    throw new ArgumentException(error);
+                if (!(obj is GameObject go))
+                    throw new ArgumentException("root must resolve to a scene GameObject or a Prefab.");
+
+                var asset = EditorUtility.IsPersistent(go);
+                var hierarchy = asset ? DescribePrefab(go) : DescribeOpenScene(go.scene);
+                var fullPath = ObjectResolver.GetHierarchyPath(go);
+                hierarchy.Roots.Add(BuildNode(go, fullPath, depth, includeComponents));
+                return hierarchy;
+            }
+
             var scene = string.IsNullOrEmpty(path)
                 ? SceneManager.GetActiveScene()
                 : FindOpenScene(ResolveScenePath(path));
+            var snapshot = DescribeOpenScene(scene, path);
+            foreach (var go in scene.GetRootGameObjects())
+                snapshot.Roots.Add(BuildNode(go, "/" + go.name, depth, includeComponents));
+            return snapshot;
+        }
 
+        static SceneHierarchy DescribeOpenScene(Scene scene, string path = null)
+        {
             if (!scene.IsValid() || !scene.isLoaded)
                 throw new InvalidOperationException(
                     string.IsNullOrEmpty(path)
                         ? "No valid active scene to read."
                         : $"Scene '{path}' is not open.");
 
-            var active = SceneManager.GetActiveScene();
-            var hierarchy = new SceneHierarchy
+            return new SceneHierarchy
             {
                 SceneName = scene.name,
                 ScenePath = scene.path,
                 IsDirty = scene.isDirty,
-                IsActive = scene.handle == active.handle
+                IsActive = scene.handle == SceneManager.GetActiveScene().handle
             };
+        }
 
-            foreach (var root in scene.GetRootGameObjects())
-                hierarchy.Roots.Add(BuildNode(root, "/" + root.name));
-
-            return hierarchy;
+        static SceneHierarchy DescribePrefab(GameObject go)
+        {
+            // For a nested instance report the containing Prefab, not the nested source.
+            var path = AssetDatabase.GetAssetPath(go.transform.root.gameObject);
+            if (string.IsNullOrEmpty(path) || !path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("root must resolve to a scene GameObject or a Prefab.");
+            return new SceneHierarchy
+            {
+                SceneName = Path.GetFileNameWithoutExtension(path),
+                ScenePath = path
+            };
         }
 
         #endregion
@@ -329,7 +365,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
         }
 
         /// <summary>Resolve an agent path through the sandbox and normalize it to a "*.unity" asset path.</summary>
-        private static string ResolveScenePath(string path)
+        internal static string ResolveScenePath(string path)
         {
             var normalized = ProjectPaths.Resolve(path, out var error);
             if (normalized == null)
@@ -398,7 +434,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
         private static bool PathsEqual(string a, string b) =>
             string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-        private static SceneHierarchyNode BuildNode(GameObject go, string hierarchyPath)
+        private static SceneHierarchyNode BuildNode(GameObject go, string hierarchyPath, int? depth, bool includeComponents)
         {
             var node = new SceneHierarchyNode
             {
@@ -406,7 +442,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
                 InstanceId = PipelineUtils.GetObjectId(go),
                 HierarchyPath = hierarchyPath,
                 ActiveSelf = go.activeSelf,
-                Components = go.GetComponents<Component>()
+                Components = !includeComponents ? null : go.GetComponents<Component>()
                     // A missing/broken script serializes as a null component; skip it rather than NRE.
                     .Where(c => c != null)
                     .Select(c => c.GetType().Name)
@@ -414,10 +450,17 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
             };
 
             var transform = go.transform;
+            if (depth == 0)
+            {
+                if (transform.childCount > 0)
+                    node.ChildCount = transform.childCount;
+                return node;
+            }
+
             for (int i = 0; i < transform.childCount; i++)
             {
                 var child = transform.GetChild(i).gameObject;
-                node.Children.Add(BuildNode(child, hierarchyPath + "/" + child.name));
+                node.Children.Add(BuildNode(child, hierarchyPath + "/" + child.name, depth - 1, includeComponents));
             }
 
             return node;
@@ -426,3 +469,4 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
         #endregion
     }
 }
+#endif

@@ -2,7 +2,7 @@
 
 上游基线：`com.unity.pipeline` **0.6.0-exp.1**（Unity Registry tgz，upstream revision `27af91a943315a5702ac7679241399b649d6a20d`），官方要求 Unity 6.0+。扫描证据：`.tmpfiles/upstream-0.6-scan/`（registry `dist-tags.latest` = 0.6.0-exp.1，2026-09-02）。
 
-本仓库 vendored 版本为 **0.6.0-2022.58**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
+本仓库 vendored 版本为 **0.6.0-2022.62**，适配 Unity 2022.3.23f1。回移功能以官方 1.0.1 为参照，基线仍是 0.6.0-exp.1。
 
 版本命名依据：SemVer 比较预发布版本时，纯数字标识符的优先级低于非数字标识符。`2022.2` 低于 `exp.1`。适配包通过 `pkg-install` 写入工程的 `Packages/com.unity.pipeline/`，UPM 使用这个 embedded 包。
 
@@ -65,6 +65,10 @@
 | 编译回执 | `patches/0056-operation-waits.patch` | 普通编译返回 Run ID，允许重载后接续 | 过期 ID 拒绝，不重新提交 |
 | CPU 样本 | `patches/0057-profiler-sample.patch` | 按样本读取直接子调用与占比，独立切换目标 | 对照帧内路径和开发 Player |
 | Method Reload 保留清单 | `patches/0058-method-reload-link-xml.patch` | 在 Editor 生成并通过 CLI 对比 link.xml | 对照 IL2CPP 开发包构建时的原始文件 |
+| 无图形设备截图 | `patches/0067-headless-screenshot.patch` | `screenshot` 与 `capture_game_view` 共用图形设备检查 | 有相机、无图形设备时返回失败并保持连接，启用图形设备后核对 PNG |
+| 同组件多字段修改 | `patches/0066-multi-field-edit.patch` | 默认预检原值与类型，统一应用、核对回读并恢复失败的保存 | 复测嵌套源、局部覆盖、场景显式保存和失败后已有覆盖的保留 |
+| 精确定位 | `patches/0065-resolve-target.patch` | 场景与 Prefab 候选、重复组件和字段读取，按全局 ID 复核 | 核对跨场景同名、嵌套源与实例区分、重载和失效引用 |
+| 局部层级查询 | `patches/0064-scoped-hierarchy.patch` | 场景和 Prefab 子树，限深和按需枚举组件，新参数严格校验 | 对比全量结果、截断和同名节点，核对源资产与场景状态 |
 | 严格编译导入新脚本 | `patches/0063-strict-import.patch` | 先刷新 AssetDatabase 导入新脚本，再请求全量编译，避免增量请求覆盖全量请求 | 新脚本报错后修复重连，修改另一程序集时仍须检出未改动的警告 |
 | GameObject 名称读取 | `patches/0062-gameobject-name-read.patch` | 仅在读取 GameObject 自身的 `m_Name` 时允许省略组件 | 验证根节点、嵌套节点及描述和值两种返回形式，缺组件整读和写入仍拒绝 |
 | ObjectRef 参数发现 | `patches/0061-object-ref-schema.patch` | Schema 描述字符串句柄、实例 ID 和结构化引用，可选参数允许空值 | 验证嵌套引用、子资产长 ID、非法输入和 PowerShell 解析 |

@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
@@ -5,15 +6,15 @@ using Newtonsoft.Json;
 namespace Unity.Pipeline.Editor.Commands.Scenes
 {
     /// <summary>
-    /// Serializable snapshot of an open scene's GameObject tree, returned by
+    /// Serializable snapshot of a scene or Prefab tree, returned by
     /// <c>get_scene_hierarchy</c>.
     ///
     /// WHY a dedicated tree type (rather than reusing <see cref="Unity.Pipeline.Models.AuthoringResult"/>):
     /// the hierarchy is meant to be the *input* to GameObject-targeting commands. Every node carries
-    /// a stable <see cref="SceneHierarchyNode.InstanceId"/> and a <see cref="SceneHierarchyNode.HierarchyPath"/>,
-    /// either of which is directly accepted by
+    /// a loaded-object <see cref="SceneHierarchyNode.InstanceId"/> and a <see cref="SceneHierarchyNode.HierarchyPath"/>,
+    /// which identify scene objects for
     /// <see cref="Unity.Pipeline.Models.ObjectRef"/> / <see cref="Unity.Pipeline.Editor.Authoring.ObjectResolver"/>.
-    /// That lets an agent fetch the tree once and then address any node without a second round-trip.
+    /// For Prefab nodes, use the containing asset path followed by a colon and the hierarchy path.
     /// The shape is kept intentionally small and JSON-friendly (no UnityEngine references) so it
     /// survives the HTTP boundary cleanly.
     /// </summary>
@@ -24,7 +25,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
         [JsonProperty("sceneName")]
         public string SceneName { get; set; }
 
-        /// <summary>Project-relative scene asset path, or empty for an unsaved scene.</summary>
+        /// <summary>Scene or containing Prefab path, or empty for an unsaved scene.</summary>
         [JsonProperty("scenePath")]
         public string ScenePath { get; set; }
 
@@ -71,12 +72,17 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
         [JsonProperty("activeSelf")]
         public bool ActiveSelf { get; set; }
 
-        /// <summary>Component type names attached to this GameObject (e.g. "Transform", "Camera").</summary>
-        [JsonProperty("components")]
-        public List<string> Components { get; set; } = new List<string>();
+        /// <summary>Number of direct children omitted at the depth limit.</summary>
+        [JsonProperty("childCount", NullValueHandling = NullValueHandling.Ignore)]
+        public int? ChildCount { get; set; }
+
+        /// <summary>Omitted when include_components is false.</summary>
+        [JsonProperty("components", NullValueHandling = NullValueHandling.Ignore)]
+        public List<string> Components { get; set; }
 
         /// <summary>Child nodes.</summary>
         [JsonProperty("children")]
         public List<SceneHierarchyNode> Children { get; set; } = new List<SceneHierarchyNode>();
     }
 }
+#endif

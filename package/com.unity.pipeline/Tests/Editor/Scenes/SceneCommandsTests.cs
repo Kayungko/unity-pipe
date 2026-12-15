@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System.Collections;
 using System.Linq;
 using NUnit.Framework;
@@ -174,6 +175,71 @@ namespace Unity.Pipeline.Tests.Editor.Scenes
             Assert.IsTrue(ObjectResolver.TryResolve(byPath, out var resolvedByPath, out _),
                 "hierarchyPath from the tree should resolve");
             Assert.AreEqual(child, resolvedByPath);
+        }
+
+        [Test]
+        public void GetSceneHierarchy_DepthIsRelativeAndComponentsAreOptional()
+        {
+            SceneCommands.CreateScene(ScenePath);
+            var outer = new GameObject("Outer");
+            var panel = new GameObject("Panel");
+            panel.transform.SetParent(outer.transform);
+            var inner = new GameObject("Inner");
+            inner.transform.SetParent(panel.transform);
+            inner.SetActive(false);
+            new GameObject("Label").transform.SetParent(inner.transform);
+            new GameObject("Leaf").transform.SetParent(panel.transform);
+
+            var handle = new Unity.Pipeline.Models.ObjectRef { HierarchyPath = "/Outer/Panel" };
+            var root = SceneCommands.GetSceneHierarchy(root: handle, depth: 0).Roots.Single();
+            Assert.AreEqual(2, root.ChildCount);
+            Assert.IsEmpty(root.Children);
+            Assert.Contains("Transform", root.Components);
+
+            var subtree = SceneCommands.GetSceneHierarchy(root: handle, depth: 1, includeComponents: false).Roots.Single();
+            Assert.IsNull(subtree.Components);
+            Assert.IsNull(subtree.ChildCount);
+            Assert.AreEqual(2, subtree.Children.Count);
+            Assert.AreEqual("/Outer/Panel/Inner", subtree.Children[0].HierarchyPath);
+            Assert.IsFalse(subtree.Children[0].ActiveSelf);
+            Assert.IsNull(subtree.Children[0].Components);
+            Assert.AreEqual(1, subtree.Children[0].ChildCount);
+            Assert.IsEmpty(subtree.Children[0].Children);
+            Assert.IsNull(subtree.Children[1].ChildCount);
+            Assert.AreEqual("Label", SceneCommands.GetSceneHierarchy(root: handle)
+                .Roots.Single().Children[0].Children.Single().Name);
+        }
+
+        [Test]
+        public void GetSceneHierarchy_RejectsAmbiguousAndInvalidRequests()
+        {
+            SceneCommands.CreateScene(ScenePath);
+            var parent = new GameObject("Panel");
+            new GameObject("Twin").transform.SetParent(parent.transform);
+            var second = new GameObject("Twin");
+            second.transform.SetParent(parent.transform);
+            var handle = new Unity.Pipeline.Models.ObjectRef { HierarchyPath = "/Panel/Twin" };
+            Assert.Throws<System.ArgumentException>(() => SceneCommands.GetSceneHierarchy(root: handle));
+            Assert.Throws<System.ArgumentException>(() => SceneCommands.GetSceneHierarchy(depth: -1));
+            var byId = new Unity.Pipeline.Models.ObjectRef { InstanceId = PipelineUtils.GetObjectId(second) };
+            Assert.Throws<System.ArgumentException>(() => SceneCommands.GetSceneHierarchy(ScenePath, byId));
+            Assert.AreEqual(byId.InstanceId, SceneCommands.GetSceneHierarchy(root: byId).Roots.Single().InstanceId);
+        }
+
+        [Test]
+        public void GetSceneHierarchy_PrefabChildPreservesAssetAndFullPath()
+        {
+            SceneCommands.CreateScene(ScenePath);
+            var root = new GameObject("Widget");
+            new GameObject("Widget").transform.SetParent(root.transform);
+            const string path = TestRoot + "/Widget.prefab";
+            PrefabUtility.SaveAsPrefabAsset(root, path);
+            var handle = new Unity.Pipeline.Models.ObjectRef { Path = path + ":/Widget/Widget" };
+            var tree = SceneCommands.GetSceneHierarchy(root: handle);
+            Assert.AreEqual(path, tree.ScenePath);
+            Assert.IsFalse(tree.IsActive);
+            Assert.AreEqual("/Widget/Widget", tree.Roots.Single().HierarchyPath);
+            Assert.IsEmpty(tree.Roots.Single().Children);
         }
 
         [Test]
@@ -572,3 +638,4 @@ namespace Unity.Pipeline.Tests.Editor.Scenes
 
     }
 }
+#endif

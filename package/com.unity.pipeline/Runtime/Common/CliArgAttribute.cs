@@ -40,6 +40,9 @@ namespace Unity.Pipeline.Commands
         /// <summary>Exact string choices advertised for discovery. Binding is unchanged.</summary>
         public string[] Choices { get; set; }
 
+        /// <summary>Reject blank, null and lossy scalar inputs when explicitly supplied.</summary>
+        public bool StrictInput { get; set; }
+
         /// <summary>
         /// Whether this dict-shaped parameter carries keys from a USER-DEFINED namespace
         /// (e.g. serialized field names of arbitrary components), where a "token" key can

@@ -12,7 +12,7 @@ func TestWriteResponseLossStopsReplay(t *testing.T) {
 		name string
 		job  bool
 	}{
-		{"change_object", false}, {"eval", false}, {"editor_status", true},
+		{"change_object", false}, {"set_serialized_fields", false}, {"eval", false}, {"editor_status", true},
 	} {
 		t.Run(cmd.name, func(t *testing.T) {
 			ft := &fakeTransport{steps: []fakeStep{{err: errors.New("EOF")}, okStep()}}

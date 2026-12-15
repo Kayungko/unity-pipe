@@ -30,6 +30,22 @@ Batch-create N empty GameObjects or primitives in one call. Optional positions/r
 **Returns:** `CreateGameObjectsResult`
 **Notes:** Undo-able (the whole batch reverts as one step); blocked during Play mode.
 
+### `resolve_target`
+
+Read all candidates at a full hierarchy path, including inactive siblings. The command never opens scenes, changes the selection or saves assets.
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `path` | yes | Scene path such as `/Panel/Twin`, a Prefab asset, or `Assets/Panel.prefab:/Panel/Child`. Include the root name after the colon. |
+| `scene` | no | Restrict a scene query to a loaded scene asset such as `Assets/Menu.unity`. |
+| `component` | no | Emit one row per matching component. Omit for GameObjects. |
+| `field` | no | Read one serialized field per candidate. For a GameObject only `m_Name` is supported. |
+| `global_id` | no | Revalidate a candidate's `target` with the same scope and type. A mismatch fails without selecting another object. |
+
+The result has `status` (`not_found`, `unique`, or `ambiguous`), `count` and `candidates`. Each candidate reports the containing asset, hierarchy path, zero-based sibling indices, component index among matches, type, optional field result and a verified GlobalObjectId as `target`. A null target means no validated ID is available. Never select by array position. Scene handles and sibling indices are for inspection only.
+
+After a reload repeat the scoped query with `global_id`. Only use a revalidated target for follow-up operations. Direct GameObject, component and serialized field commands reject ambiguous scene paths. Multiple components of the requested type require an explicit component target. Prefab targets are for reading here. Use dedicated Prefab commands for editing their source.
+
 ### `find_gameobjects`
 Find GameObjects in loaded scenes by name, tag, component type, and/or hierarchy path (filters are combined). Returns structured identities.
 

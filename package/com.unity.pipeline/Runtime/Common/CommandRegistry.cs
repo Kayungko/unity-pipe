@@ -330,7 +330,8 @@ namespace Unity.Pipeline.Commands
 
                 yield return new CommandParameterInfo(name, description, required, param.ParameterType, defaultValue, arbitraryKeys)
                 {
-                    Choices = argAttr?.Choices
+                    Choices = argAttr?.Choices,
+                    StrictInput = argAttr?.StrictInput ?? false
                 };
             }
         }

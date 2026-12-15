@@ -34,6 +34,7 @@ namespace Unity.Pipeline.Commands
         public object DefaultValue { get; }
 
         internal string[] Choices { get; set; }
+        internal bool StrictInput { get; set; }
 
         /// <summary>
         /// Whether dict-shaped values of this parameter carry user-defined keys (e.g.

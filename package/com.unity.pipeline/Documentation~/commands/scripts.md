@@ -50,6 +50,22 @@ Set a serialized field on a component or asset. Accepts primitives, enums, vecto
 
 Edit and save a field on a component inside a source Prefab. Pass `target` as `Assets/My.prefab:Root/Child`, plus `component`, `field`, `value` and optional `enum_mode`. Input rules match `set_serialized_field`. The command saves only after validating the whole input. Reload the Prefab to verify the saved value. This edit writes the Prefab asset and is excluded from transactional batches.
 
+### `set_serialized_fields`
+
+Stage edits on **one component** in Edit Mode. Obtain its verified GlobalObjectId from `resolve_target`. Use `dry_run=true` first. This checks the proposed serialized changes without applying them or invoking validation callbacks.
+
+| Parameter | Required | Description |
+| --- | --- | --- |
+| `target` | yes | Component GlobalObjectId. Scene instance IDs and GameObject paths are rejected. |
+| `changes` | yes | Nonempty array of `{"field":"m_Size.x","expected":1,"value":4}` entries. Each canonical path may appear once. |
+| `prefab` | for assets | Path of the containing Prefab to save. Omit for a scene instance. |
+| `dry_run` | no | Defaults to true. Set false to apply after checking every original value. |
+| `enum_mode` | no | Numeric input uses `index` by default or `value` for the declared number. Use the current field readback for `expected`. |
+
+Use an integer, float, boolean, string, enum, or object reference. For vectors and arrays address an individual leaf, such as `offset.x` or `items.Array.data[0]`. References accept a stable global ID, a descriptor containing `globalId`, or null. Structural changes, resizing and whole-object assignments are excluded.
+
+The result reports `sourcePath`, `dryRun`, `changed`, `applied`, `saved`, and `fields` with before/after values. A scene edit uses one Undo group. Verify it before explicitly running `save_scene`. A changed Prefab is saved once, unloaded and reopened for verification. A failed post-save check attempts to restore the original bytes and affected instance overrides. Check errors before continuing. A recovery path is reported if restoration fails. This command is excluded from transactional batches. If a write response is lost, inspect the current target and fields before taking further action.
+
 ### `get_serialized_fields`
 Read serialized fields of a component/asset. Returns each top-level field's name, type and value (object references are returned as re-usable handles). Pass 'field' to read a single SerializedProperty path.
 

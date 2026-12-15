@@ -1,0 +1,133 @@
+diff --git a/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md b/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
+index 2d1a61f..b72ce9a 100644
+--- a/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
++++ b/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
+@@ -20,6 +20,8 @@ Pipeline 0.6.0-2022.56 describes `ObjectRef` alternatives in `anyOf`. For `get_s
+
+ With UPM `0.6.0-2022.61` in Edit Mode, use `set_serialized_fields` for several scalar leaves or references on one component. Recheck the component GlobalObjectId with `resolve_target` and supply `changes` entries with `field`, `expected` and `value`. Preview first (default). For an authorized edit pass `dry_run=false`. A Prefab requires its containing asset path in `prefab`. Scene instances require a separate explicit save. Never retry a lost write response or use transactional batch for this command. See RECIPES for a PowerShell example.
+
++For visual verification, capture the baseline before editing. A new Editor launched by `upipe open` uses `-nographics`. On a null graphics device stop capture and request a graphics-enabled Editor. Do not fall back to `screenshot` there: packages before `0.6.0-2022.62` can crash the Editor. For evidence outside Assets, omit `capture_game_view.save_path` (relative to the authoring root, normally Assets). For a single enabled game camera, `screenshot --set view=game --set output=Screenshots/before.png` writes relative to the project root. See RECIPES for camera capture and reload checks.
++
+ With Pipeline `0.6.0-2022.60`, use `resolve_target` for duplicate nodes or components. Pass `path=/Panel/Twin` and optional `scene=Assets/Menu.unity`, `component` and `field`. For Prefabs use `path=Assets/Panel.prefab:/Panel/Twin`. Compare source, sibling indices, component index and field. Never pick the first match. Recheck the same query with `global_id` set to the chosen candidate's `target`, especially after reload. Require a unique non-null target. Use that ID for field reads or authorized scene edits. Never reuse old instance IDs. See RECIPES for examples.
+
+ For large scene or Prefab trees, check `upipe help get_scene_hierarchy` on the target Editor. With UPM `0.6.0-2022.59` or later, start with `--set root=/Canvas/Panel --set depth=1 --set include_components=false`. Expand nodes with `childCount` selectively. For saved Prefabs use `root=Assets/Panel.prefab:/Panel/Button`. Supply either `path` or `root`. On older packages, use `find_gameobjects` for scene targets.
+diff --git a/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs b/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
+index 346e643..76d1508 100644
+--- a/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Capture/CaptureCommands.cs
+@@ -42,7 +42,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+             [CliArg("width", "Output width in px (default 1280; capped 4096).")] int width = 1280,
+             [CliArg("height", "Output height in px (default 720; capped 4096).")] int height = 720,
+             [CliArg("camera", "Optional camera name (source=camera only); defaults to Camera.main, else the first enabled camera.")] string camera = null,
+-            [CliArg("save_path", "Optional project-relative path to write the PNG (e.g. Screenshots/foo.png). When set, the result omits the inline base64 image unless include_inline_image=true.")] string savePath = null,
++            [CliArg("save_path", "Optional PNG path under the authoring root (default Assets). Screenshots/foo.png normally creates Assets/Screenshots/foo.png. Omit to avoid importing an asset. When set, the result omits the inline base64 image unless include_inline_image=true.")] string savePath = null,
+             [CliArg("include_inline_image", "Also return the image inline as base64 when save_path is set (default false: path-only result). Only meaningful together with save_path.")] bool includeInlineImage = false,
+             [CliArg("max_resolution", "Cap on the inline image's longest edge (e.g. 512). Only applies when an inline image is returned (no save_path, or save_path + include_inline_image=true); the save_path file keeps the requested resolution.")] int maxResolution = 0,
+             [CliArg("source", "What to capture: 'camera' (default) renders a camera (misses Screen Space - Overlay UI); 'screen' captures the composited game view incl. overlay canvases (HUDs), Play Mode only.")] string source = "camera",
+@@ -194,7 +194,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+         public static CaptureResult CaptureSceneView(
+             [CliArg("width", "Output width in px (default 1280; capped 4096).")] int width = 1280,
+             [CliArg("height", "Output height in px (default 720; capped 4096).")] int height = 720,
+-            [CliArg("save_path", "Optional project-relative path to write the PNG (e.g. Screenshots/foo.png). When set, the result omits the inline base64 image unless include_inline_image=true.")] string savePath = null,
++            [CliArg("save_path", "Optional PNG path under the authoring root (default Assets). Screenshots/foo.png normally creates Assets/Screenshots/foo.png. Omit to avoid importing an asset. When set, the result omits the inline base64 image unless include_inline_image=true.")] string savePath = null,
+             [CliArg("include_inline_image", "Also return the image inline as base64 when save_path is set (default false: path-only result). Only meaningful together with save_path.")] bool includeInlineImage = false,
+             [CliArg("max_resolution", "Cap on the inline image's longest edge (e.g. 512). Only applies when an inline image is returned (no save_path, or save_path + include_inline_image=true); the save_path file keeps the requested resolution.")] int maxResolution = 0,
+             [CliArg("source", "camera (default) renders the scene camera; screen reads the displayed Scene View window.")] string source = "camera")
+@@ -639,7 +639,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
+         }
+
+         /// <summary>Throw when no GPU is available (batchmode/headless), where a render would be blank.</summary>
+-        private static void GuardHasGpu()
++        internal static void GuardHasGpu()
+         {
+             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                 throw new InvalidOperationException("No GPU available (batchmode/headless); cannot capture.");
+diff --git a/com.unity.pipeline/Editor/Commands/ScreenshotCommand.cs b/com.unity.pipeline/Editor/Commands/ScreenshotCommand.cs
+index d487a3f..caa8202 100644
+--- a/com.unity.pipeline/Editor/Commands/ScreenshotCommand.cs
++++ b/com.unity.pipeline/Editor/Commands/ScreenshotCommand.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System;
+ using System.Globalization;
+ using System.IO;
+@@ -25,7 +26,7 @@ namespace Unity.Pipeline.Editor.Commands
+         const int k_DefaultWidth = 1920;
+         const int k_DefaultHeight = 1080;
+
+-        [CliCommand("screenshot", "Capture the Scene or Game view as a PNG and return its file path", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "capture" })]
++        [CliCommand("screenshot", "Capture the Scene or Game view as a PNG and return its file path. Requires a graphics device (omit -nographics).", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "capture" })]
+         public static ScreenshotResponse CaptureScreenshot(
+             [CliArg("view", "Which view to capture: 'game' (default) or 'scene'")] string view = "game",
+             [CliArg("output", "Output PNG path (absolute, or relative to the project root). Defaults to a timestamped file under <project>/Temp/pipeline-screenshots/.")] string output = "",
+@@ -43,6 +44,9 @@ namespace Unity.Pipeline.Editor.Commands
+             if (camera == null)
+                 return ScreenshotResponse.Fail(resolveError);
+
++            // Camera.Render can crash the 2022.3 Editor on a null graphics device.
++            Capture.CaptureCommands.GuardHasGpu();
++
+             // Default the size to the camera's current pixel size, falling back to 1080p when the
+             // camera reports nothing useful (can happen for an off-screen scene camera).
+             var w = width > 0 ? width : camera.pixelWidth;
+@@ -196,3 +200,4 @@ namespace Unity.Pipeline.Editor.Commands
+         };
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/Tests/Editor/ScreenshotCommandTests.cs b/com.unity.pipeline/Tests/Editor/ScreenshotCommandTests.cs
+index 44af3e6..6c9f8e4 100644
+--- a/com.unity.pipeline/Tests/Editor/ScreenshotCommandTests.cs
++++ b/com.unity.pipeline/Tests/Editor/ScreenshotCommandTests.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System.IO;
+ using System.Linq;
+ using NUnit.Framework;
+@@ -76,6 +77,28 @@ namespace Unity.Pipeline.Tests.Editor
+             StringAssert.Contains(">= 0", result.Message);
+         }
+
++        [Test]
++        public void Screenshot_NoGraphicsDevice_RejectsBeforeRendering()
++        {
++            if (HasGraphics)
++                Assert.Ignore("Requires an Editor started with -nographics.");
++
++            var go = new GameObject("Pipeline_Test_Camera");
++            try
++            {
++                go.AddComponent<Camera>();
++                var path = Path.Combine(m_TempDir, "headless.png");
++                var error = Assert.Throws<System.InvalidOperationException>(() =>
++                    ScreenshotCommand.CaptureScreenshot(view: "game", output: path));
++                StringAssert.Contains("No GPU", error.Message);
++                Assert.IsFalse(File.Exists(path));
++            }
++            finally
++            {
++                Object.DestroyImmediate(go);
++            }
++        }
++
+         [Test]
+         public void Screenshot_GameView_WritesPngFile()
+         {
+@@ -158,3 +181,4 @@ namespace Unity.Pipeline.Tests.Editor
+         }
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 6f4e37f..e8e1c75 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.61",
++  "version": "0.6.0-2022.62",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",

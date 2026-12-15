@@ -1,0 +1,528 @@
+diff --git a/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md b/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
+index d496232..19a59e3 100644
+--- a/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
++++ b/com.unity.pipeline/.claude/skills/unity-pipeline/SKILL.md
+@@ -18,6 +18,8 @@ With CLI v0.6.1 use `upipe help <name> --inputs --json` on the selected target.
+
+ Pipeline 0.6.0-2022.56 describes `ObjectRef` alternatives in `anyOf`. For `get_serialized_fields`, use a path or structured target such as `{"target":{"path":"Assets/Card.prefab"},"component":"CanvasGroup","field":"m_Alpha"}`. Supply the component for component fields on a GameObject. For sub-assets, use `guid` with `fileId` and send large IDs as decimal strings to avoid rounding. A bare integer selects a loaded instance. Only use null or an empty handle where the command permits omission.
+
++With Pipeline `0.6.0-2022.60`, use `resolve_target` for duplicate nodes or components. Pass `path=/Panel/Twin` and optional `scene=Assets/Menu.unity`, `component` and `field`. For Prefabs use `path=Assets/Panel.prefab:/Panel/Twin`. Compare source, sibling indices, component index and field. Never pick the first match. Recheck the same query with `global_id` set to the chosen candidate's `target`, especially after reload. Require a unique non-null target. Use that ID for field reads or authorized scene edits. Never reuse old instance IDs. See RECIPES for examples.
++
+ For large scene or Prefab trees, check `upipe help get_scene_hierarchy` on the target Editor. With UPM `0.6.0-2022.59` or later, start with `--set root=/Canvas/Panel --set depth=1 --set include_components=false`. Expand nodes with `childCount` selectively. For saved Prefabs use `root=Assets/Panel.prefab:/Panel/Button`. Supply either `path` or `root`. On older packages, use `find_gameobjects` for scene targets.
+
+ On Pipeline `0.6.0-2022.57` or later, read a GameObject’s own name with `get_serialized_fields` using `field="m_Name"` and no component. To discover saved Prefab children, read `m_Children` on the root Transform, then `m_GameObject` on a child Transform handle. Use the returned GameObject handle to read its name.
+diff --git a/com.unity.pipeline/Documentation~/commands/gameobjects-and-components.md b/com.unity.pipeline/Documentation~/commands/gameobjects-and-components.md
+index ca1e4cc..adbb242 100644
+--- a/com.unity.pipeline/Documentation~/commands/gameobjects-and-components.md
++++ b/com.unity.pipeline/Documentation~/commands/gameobjects-and-components.md
+@@ -30,6 +30,22 @@ Batch-create N empty GameObjects or primitives in one call. Optional positions/r
+ **Returns:** `CreateGameObjectsResult`
+ **Notes:** Undo-able (the whole batch reverts as one step); blocked during Play mode.
+
++### `resolve_target`
++
++Read all candidates at a full hierarchy path, including inactive siblings. The command never opens scenes, changes the selection or saves assets.
++
++| Parameter | Required | Description |
++| --- | --- | --- |
++| `path` | yes | Scene path such as `/Panel/Twin`, a Prefab asset, or `Assets/Panel.prefab:/Panel/Child`. Include the root name after the colon. |
++| `scene` | no | Restrict a scene query to a loaded scene asset such as `Assets/Menu.unity`. |
++| `component` | no | Emit one row per matching component. Omit for GameObjects. |
++| `field` | no | Read one serialized field per candidate. For a GameObject only `m_Name` is supported. |
++| `global_id` | no | Revalidate a candidate's `target` with the same scope and type. A mismatch fails without selecting another object. |
++
++The result has `status` (`not_found`, `unique`, or `ambiguous`), `count` and `candidates`. Each candidate reports the containing asset, hierarchy path, zero-based sibling indices, component index among matches, type, optional field result and a verified GlobalObjectId as `target`. A null target means no validated ID is available. Never select by array position. Scene handles and sibling indices are for inspection only.
++
++After a reload repeat the scoped query with `global_id`. Only use a revalidated target for follow-up operations. Direct GameObject, component and serialized field commands reject ambiguous scene paths. Multiple components of the requested type require an explicit component target. Prefab targets are for reading here. Use dedicated Prefab commands for editing their source.
++
+ ### `find_gameobjects`
+ Find GameObjects in loaded scenes by name, tag, component type, and/or hierarchy path (filters are combined). Returns structured identities.
+
+diff --git a/com.unity.pipeline/Editor/Authoring/ObjectResolver.cs b/com.unity.pipeline/Editor/Authoring/ObjectResolver.cs
+index 0bc2f32..8176b41 100644
+--- a/com.unity.pipeline/Editor/Authoring/ObjectResolver.cs
++++ b/com.unity.pipeline/Editor/Authoring/ObjectResolver.cs
+@@ -1,5 +1,7 @@
+ #if UNITY_EDITOR
+ using System;
++using System.Collections.Generic;
++using System.Linq;
+ using Unity.Pipeline.Models;
+ using UnityEditor;
+ using UnityEngine;
+@@ -271,66 +273,72 @@ namespace Unity.Pipeline.Editor.Authoring
+             return current.gameObject;
+         }
+
+-        private static GameObject FindByHierarchyPath(string path, bool requireUnique, out string error)
++        // Follow every matching branch. Transform.Find would discard later siblings
++        // before we can compare the rest of the requested path.
++        internal static IEnumerable<GameObject> MatchPath(IEnumerable<GameObject> roots, string path)
+         {
+-            error = null;
+-            GameObject result = null;
+             var parts = path.Trim('/').Split('/');
+-            if (parts.Length == 0 || string.IsNullOrEmpty(parts[0]))
+-                return null;
++            if (parts.Any(string.IsNullOrEmpty))
++                return Enumerable.Empty<GameObject>();
++
++            var matches = roots.Where(go => go.name == parts[0]).ToList();
++            for (int i = 1; i < parts.Length && matches.Count > 0; i++)
++            {
++                var children = new List<GameObject>();
++                foreach (var parent in matches)
++                {
++                    foreach (Transform child in parent.transform)
++                        if (child.name == parts[i])
++                            children.Add(child.gameObject);
++                }
++                matches = children;
++            }
++            return matches;
++        }
+
+-            for (int s = 0; s < SceneManager.sceneCount; s++)
++        internal static IEnumerable<GameObject> OpenSceneRoots(string scenePath = null)
++        {
++            bool found = false;
++            for (int i = 0; i < SceneManager.sceneCount; i++)
+             {
+-                var scene = SceneManager.GetSceneAt(s);
+-                if (!scene.isLoaded)
++                var scene = SceneManager.GetSceneAt(i);
++                if (!scene.isLoaded || (scenePath != null &&
++                    !string.Equals(scene.path, scenePath, StringComparison.OrdinalIgnoreCase)))
+                     continue;
++                found = true;
++                foreach (var go in scene.GetRootGameObjects())
++                    yield return go;
++            }
++            if (!found && scenePath != null)
++                throw new ArgumentException($"Scene '{scenePath}' is not open.");
++        }
+
+-                foreach (var root in scene.GetRootGameObjects())
++        private static GameObject FindByHierarchyPath(string path, bool requireUnique, out string error)
++        {
++            error = null;
++            // Preserve first-branch lookup for legacy callers outside precise authoring.
++            if (!requireUnique)
++            {
++                var parts = path.Trim('/').Split('/');
++                foreach (var root in OpenSceneRoots())
+                 {
+                     if (root.name != parts[0])
+                         continue;
+-
+-                    var current = root.transform;
+-                    var matched = true;
+-                    for (int i = 1; i < parts.Length; i++)
+-                    {
+-                        // Existing commands retain their first-match semantics. A scoped
+-                        // snapshot must not silently choose between same-named siblings.
+-                        var child = current.Find(parts[i]);
+-                        if (requireUnique && child != null)
+-                        {
+-                            foreach (Transform sibling in current)
+-                            {
+-                                if (sibling != child && sibling.name == parts[i])
+-                                {
+-                                    error = $"Ambiguous hierarchy path '{path}' at '{parts[i]}'. Specify an instanceId.";
+-                                    return null;
+-                                }
+-                            }
+-                        }
+-                        if (child == null)
+-                        {
+-                            matched = false;
+-                            break;
+-                        }
+-
+-                        current = child;
+-                    }
+-
+-                    if (!matched)
+-                        continue;
+-                    if (!requireUnique)
+-                        return current.gameObject;
+-                    if (result != null)
+-                    {
+-                        error = $"Ambiguous hierarchy path '{path}'. Specify an instanceId.";
+-                        return null;
+-                    }
+-                    result = current.gameObject;
++                    var node = root.transform;
++                    for (int i = 1; i < parts.Length && node != null; i++)
++                        node = node.Find(parts[i]);
++                    if (node != null)
++                        return node.gameObject;
+                 }
++                return null;
+             }
+
+-            return result;
++            var candidates = MatchPath(OpenSceneRoots(), path).Take(2).ToArray();
++            if (candidates.Length < 2)
++                return candidates.FirstOrDefault();
++
++            error = $"Ambiguous hierarchy path '{path}'. Use resolve_target to select a specific object.";
++            return null;
+         }
+
+         internal static string GetHierarchyPath(GameObject go)
+diff --git a/com.unity.pipeline/Editor/Commands/GameObjects/ComponentCommands.cs b/com.unity.pipeline/Editor/Commands/GameObjects/ComponentCommands.cs
+index 9097889..1dbbbf2 100644
+--- a/com.unity.pipeline/Editor/Commands/GameObjects/ComponentCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/GameObjects/ComponentCommands.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System;
+ using System.Collections.Generic;
+ using Newtonsoft.Json.Linq;
+@@ -63,6 +64,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+             [CliArg("type", "Component type name to remove from the target GameObject (omit when 'target' already points at a component).")] string type = null)
+         {
+             var component = ResolveComponent(target, type);
++            GameObjectCommands.RequireSceneTarget(component);
+             var go = component.gameObject;
+             var described = ObjectResolver.Describe(component);
+
+@@ -136,6 +138,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+                 throw new ArgumentException("'properties' must contain at least one property to set.");
+
+             var component = ResolveComponent(target, type);
++            GameObjectCommands.RequireSceneTarget(component);
+
+             using (new AuthoringUndoScope("Set Component Properties"))
+             {
+@@ -169,7 +172,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         private static Component ResolveComponent(ObjectRef handle, string type)
+         {
+-            if (!ObjectResolver.TryResolve(handle, out var obj, out var error))
++            if (!ObjectResolver.TryResolve(handle, out var obj, out var error, requireUniquePath: true))
+                 throw new ArgumentException($"Could not resolve 'target': {error}");
+
+             // The handle already points at a specific Component: honour it directly so we never
+@@ -202,7 +205,10 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+             if (componentType == null)
+                 throw new ArgumentException($"Could not resolve component type '{type}'.");
+
+-            var component = go.GetComponent(componentType);
++            var matches = go.GetComponents(componentType);
++            if (matches.Length > 1)
++                throw new ArgumentException($"Multiple '{componentType.Name}' components on '{go.name}'. Use resolve_target and pass the specific component target.");
++            var component = matches.Length == 0 ? null : matches[0];
+             if (component == null)
+                 throw new ArgumentException($"GameObject '{go.name}' has no component of type '{componentType.Name}'.");
+
+@@ -212,3 +218,4 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         #endregion
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/Editor/Commands/GameObjects/GameObjectCommands.cs b/com.unity.pipeline/Editor/Commands/GameObjects/GameObjectCommands.cs
+index 7954494..7be8e15 100644
+--- a/com.unity.pipeline/Editor/Commands/GameObjects/GameObjectCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/GameObjects/GameObjectCommands.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System;
+ using System.Collections.Generic;
+ using System.Linq;
+@@ -168,7 +169,7 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+                 if (componentType != null && go.GetComponent(componentType) == null)
+                     continue;
+
+-                if (hierarchyFilter != null && GetHierarchyPath(go) != hierarchyFilter)
++                if (hierarchyFilter != null && ObjectResolver.GetHierarchyPath(go) != hierarchyFilter)
+                     continue;
+
+                 var described = ObjectResolver.Describe(go);
+@@ -179,6 +180,104 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+             return new FindGameObjectsResult { Count = matches.Count, GameObjects = matches };
+         }
+
++        [CliCommand("resolve_target",
++            "List exact scene or Prefab candidates, optionally their matching components and a serialized field. " +
++            "Recheck a saved candidate with global_id after reload. Never choose the first ambiguous match.",
++            Effect = CommandEffect.ReadOnly, Tags = new[] { "gameobjects", "gameobjects/components" })]
++        public static object ResolveTarget(
++            [CliArg("path", "Full hierarchy path /Root/Child, or Assets/Card.prefab[:/Card/Child].", Required = true, StrictInput = true)] string path,
++            [CliArg("scene", "Restrict a hierarchy path to this open scene asset.", StrictInput = true)] string scene = null,
++            [CliArg("component", "Return each matching component separately.", StrictInput = true)] string component = null,
++            [CliArg("field", "Read this serialized field on each candidate. For GameObjects use m_Name.", StrictInput = true)] string field = null,
++            [CliArg("global_id", "Require this previously returned target to match the same scope and type.", StrictInput = true)] string globalId = null)
++        {
++            if (string.IsNullOrWhiteSpace(path))
++                throw new ArgumentException("path is required.");
++            if (component == null && field != null && field != "m_Name")
++                throw new ArgumentException("Provide component for fields other than m_Name.");
++            var type = component == null ? null : TypeResolver.ResolveComponentType(component);
++            if (component != null && type == null)
++                throw new ArgumentException($"Could not resolve component type '{component}'.");
++            if (globalId != null && !GlobalObjectId.TryParse(globalId, out _))
++                throw new ArgumentException("global_id must be a GlobalObjectId returned by resolve_target.");
++
++            var candidates = new List<object>();
++            foreach (var go in TargetNodes(path, scene))
++            {
++                var persistent = EditorUtility.IsPersistent(go);
++                var sourcePath = persistent ? AssetDatabase.GetAssetPath(go.transform.root.gameObject) : go.scene.path;
++                var matches = type == null ? new Object[] { go } : go.GetComponents(type);
++                for (int i = 0; i < matches.Length; i++)
++                {
++                    var match = matches[i];
++                    if (match == null)
++                        continue;
++
++                    // Only issue durable handles that resolve back to this exact loaded
++                    // object. Unsaved objects may have a zero or transient global ID.
++                    var id = GlobalObjectId.GetGlobalObjectIdSlow(match);
++                    string target = !string.IsNullOrEmpty(sourcePath) && id.targetObjectId != 0 &&
++                        GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) == match ? id.ToString() : null;
++                    if (globalId != null && target != globalId)
++                        continue;
++
++                    var indices = new Stack<int>();
++                    for (var t = go.transform; t != null; t = t.parent)
++                        indices.Push(t.GetSiblingIndex());
++
++                    candidates.Add(new
++                    {
++                        sourcePath,
++                        sceneHandle = persistent ? (int?)null : go.scene.handle,
++                        hierarchyPath = ObjectResolver.GetHierarchyPath(go),
++                        siblingIndices = indices.ToArray(),
++                        componentIndex = type == null ? (int?)null : i,
++                        type = match.GetType().FullName,
++                        target,
++                        field = field == null ? null : Scripts.SerializedFieldCommands.GetSerializedFields(
++                            new ObjectRef { InstanceId = PipelineUtils.GetObjectId(match) }, field)
++                    });
++                }
++            }
++            if (globalId != null && candidates.Count != 1)
++                throw new ArgumentException("The selected global_id no longer uniquely matches this path, scene and component. Resolve again.");
++
++            return new
++            {
++                status = candidates.Count == 0 ? "not_found" : candidates.Count == 1 ? "unique" : "ambiguous",
++                count = candidates.Count,
++                candidates
++            };
++        }
++
++        private static IEnumerable<GameObject> TargetNodes(string path, string scene)
++        {
++            if (path == "/" || path.Contains("//"))
++                throw new ArgumentException("A hierarchy path cannot have empty segments.");
++            if (path.StartsWith("/", StringComparison.Ordinal))
++            {
++                var scope = scene == null ? null : Scenes.SceneCommands.ResolveScenePath(scene);
++                return ObjectResolver.MatchPath(ObjectResolver.OpenSceneRoots(scope), path);
++            }
++
++            if (scene != null)
++                throw new ArgumentException("Use scene only with a /Root/Child hierarchy path.");
++            if (!ObjectResolver.TrySplitPrefabPath(path, out var asset, out var child))
++                asset = path;
++            else if (string.IsNullOrWhiteSpace(child))
++                throw new ArgumentException("After the colon, specify a path including the Prefab root.");
++            if (!asset.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
++                throw new ArgumentException("Use /Root/Child or Assets/Card.prefab:/Card/Child.");
++            var assetPath = ProjectPaths.Resolve(asset, out var error);
++            if (assetPath == null)
++                throw new ArgumentException(error);
++            var root = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
++            if (root == null)
++                throw new ArgumentException($"No Prefab at '{assetPath}'.");
++            var roots = new[] { root };
++            return string.IsNullOrEmpty(child) ? roots : ObjectResolver.MatchPath(roots, child);
++        }
++
+         /// <summary>
+         /// Set the local transform (position, rotation in Euler degrees, scale) of a GameObject.
+         /// Any omitted channel is left unchanged. Goes through <see cref="Undo.RegisterCompleteObjectUndo"/>
+@@ -351,16 +450,23 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         /// </summary>
+         internal static GameObject ResolveGameObject(ObjectRef handle, string argName)
+         {
+-            if (!ObjectResolver.TryResolve(handle, out var obj, out var error))
++            if (!ObjectResolver.TryResolve(handle, out var obj, out var error, requireUniquePath: true))
+                 throw new ArgumentException($"Could not resolve '{argName}': {error}");
+
+             var go = obj as GameObject ?? (obj as Component)?.gameObject;
+             if (go == null)
+                 throw new ArgumentException($"'{argName}' did not resolve to a GameObject (got {obj.GetType().Name}).");
+
++            RequireSceneTarget(go);
+             return go;
+         }
+
++        internal static void RequireSceneTarget(Object target)
++        {
++            if (EditorUtility.IsPersistent(target))
++                throw new ArgumentException("This operation requires a scene object. Edit Prefab assets through the Prefab commands.");
++        }
++
+         /// <summary>Mark a GameObject and its scene dirty so changes persist and the Editor refreshes.</summary>
+         internal static void MarkDirty(GameObject go)
+         {
+@@ -514,19 +620,6 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+             }
+         }
+
+-        private static string GetHierarchyPath(GameObject go)
+-        {
+-            var sb = new System.Text.StringBuilder(go.name);
+-            var parent = go.transform.parent;
+-            while (parent != null)
+-            {
+-                sb.Insert(0, parent.name + "/");
+-                parent = parent.parent;
+-            }
+-
+-            return "/" + sb;
+-        }
+-
+         private static string NormalizeHierarchyPath(string path)
+         {
+             var trimmed = "/" + path.Trim().Trim('/');
+@@ -536,3 +629,4 @@ namespace Unity.Pipeline.Editor.Commands.GameObjects
+         #endregion
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs b/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
+index 0c1ea31..92a12a4 100644
+--- a/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Scenes/SceneCommands.cs
+@@ -365,7 +365,7 @@ namespace Unity.Pipeline.Editor.Commands.Scenes
+         }
+
+         /// <summary>Resolve an agent path through the sandbox and normalize it to a "*.unity" asset path.</summary>
+-        private static string ResolveScenePath(string path)
++        internal static string ResolveScenePath(string path)
+         {
+             var normalized = ProjectPaths.Resolve(path, out var error);
+             if (normalized == null)
+diff --git a/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs b/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
+index 63e708b..7aadc75 100644
+--- a/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
++++ b/com.unity.pipeline/Editor/Commands/Scripts/SerializedFieldCommands.cs
+@@ -213,7 +213,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+         /// </summary>
+         private static Object ResolveSerializable(ObjectRef target, string component = null, bool allowGameObjectNameRead = false)
+         {
+-            if (!ObjectResolver.TryResolve(target, out var obj, out var error))
++            if (!ObjectResolver.TryResolve(target, out var obj, out var error, requireUniquePath: true))
+                 throw new ArgumentException($"Could not resolve target: {error}");
+
+             // The handle already points at a specific Component: honour it directly. A 'component' here
+@@ -258,7 +258,7 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
+                 {
+                     var sb = new StringBuilder();
+                     sb.Append($"GameObject '{go.name}' has {matches.Length} components of type '{componentType.Name}'. ")
+-                      .Append("Re-target a specific one by its instanceId: ");
++                      .Append("Use resolve_target to obtain a durable component target. Current instanceId values: ");
+                     for (int i = 0; i < matches.Length; i++)
+                     {
+                         if (i > 0) sb.Append(", ");
+diff --git a/com.unity.pipeline/Tests/Editor/GameObjects/GameObjectCommandsTests.cs b/com.unity.pipeline/Tests/Editor/GameObjects/GameObjectCommandsTests.cs
+index 1a89a29..207a023 100644
+--- a/com.unity.pipeline/Tests/Editor/GameObjects/GameObjectCommandsTests.cs
++++ b/com.unity.pipeline/Tests/Editor/GameObjects/GameObjectCommandsTests.cs
+@@ -1,3 +1,4 @@
++#if UNITY_EDITOR
+ using System.Collections.Generic;
+ using System.Linq;
+ using NUnit.Framework;
+@@ -43,6 +44,68 @@ namespace Unity.Pipeline.Tests.Editor.GameObjects
+
+         #region Direct
+
++        [Test]
++        public void ResolveTarget_ListsRepeatedSiblingsAndComponentsWithoutSelectingOne()
++        {
++            var root = Track(new GameObject("LocatorProbe"));
++            for (int i = 0; i < 2; i++)
++            {
++                var child = new GameObject("Twin");
++                child.transform.SetParent(root.transform);
++                child.SetActive(i == 0);
++                child.AddComponent<BoxCollider>();
++                child.AddComponent<BoxCollider>();
++            }
++            var result = Newtonsoft.Json.Linq.JObject.FromObject(
++                GameObjectCommands.ResolveTarget("/LocatorProbe/Twin", component: "BoxCollider", field: "m_Size.x"));
++            Assert.AreEqual("ambiguous", (string)result["status"]);
++            Assert.AreEqual(4, (int)result["count"]);
++            var last = result["candidates"][3];
++            Assert.AreEqual(1, (int)last["siblingIndices"][1]);
++            Assert.AreEqual(1, (int)last["componentIndex"]);
++            Assert.AreEqual(1f, (float)last["field"]["fields"][0]["value"]);
++        }
++
++        [Test]
++        public void ResolveTarget_ChecksTheWholePathEvenWithAmbiguousParents()
++        {
++            var root = Track(new GameObject("LocatorProbe"));
++            new GameObject("Twin").transform.SetParent(root.transform);
++            var other = new GameObject("Twin");
++            other.transform.SetParent(root.transform);
++            var leaf = new GameObject("Leaf");
++            leaf.transform.SetParent(other.transform);
++            var path = new ObjectRef { HierarchyPath = "/LocatorProbe/Twin" };
++            Assert.Throws<System.ArgumentException>(() => GameObjectCommands.ResolveGameObject(path, "target"));
++            path.HierarchyPath += "/Leaf";
++            Assert.AreEqual(leaf, GameObjectCommands.ResolveGameObject(path, "target"));
++        }
++
++        [Test]
++        public void ResolveTarget_RejectsDuplicateComponentMutationAndStaleSelectors()
++        {
++            var go = Track(new GameObject("LocatorProbe"));
++            go.AddComponent<BoxCollider>();
++            var second = go.AddComponent<BoxCollider>();
++            Assert.Throws<System.ArgumentException>(() => ComponentCommands.RemoveComponent(RefTo(go), "BoxCollider"));
++            Assert.AreEqual(2, go.GetComponents<BoxCollider>().Length);
++            Assert.Throws<System.ArgumentException>(() => GameObjectCommands.ResolveTarget(
++                "/LocatorProbe", component: "BoxCollider", globalId: PipelineUtils.GetObjectId(second).ToString()));
++            Assert.Throws<System.ArgumentException>(() => GameObjectCommands.ResolveTarget(
++                "/LocatorProbe", scene: "Assets/NoSuchScene.unity"));
++            Assert.Throws<System.ArgumentException>(() => GameObjectCommands.ResolveTarget(
++                "Assets/NoSuchPrefab.prefab", scene: "Assets/NoSuchScene.unity"));
++        }
++
++        [Test]
++        public void ResolveTarget_ReturnsNoCandidatesForMissingObjects()
++        {
++            var result = Newtonsoft.Json.Linq.JObject.FromObject(
++                GameObjectCommands.ResolveTarget("/LocatorProbe_NoSuchRoot"));
++            Assert.AreEqual("not_found", (string)result["status"]);
++            Assert.AreEqual(0, (int)result["count"]);
++        }
++
+         [Test]
+         public void CreateGameObject_Empty_ReturnsIdentity()
+         {
+@@ -215,3 +278,4 @@ namespace Unity.Pipeline.Tests.Editor.GameObjects
+         #endregion
+     }
+ }
++#endif
+diff --git a/com.unity.pipeline/package.json b/com.unity.pipeline/package.json
+index 3dc18f3..c09e45e 100644
+--- a/com.unity.pipeline/package.json
++++ b/com.unity.pipeline/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "com.unity.pipeline",
+   "displayName": "Unity Pipeline",
+-  "version": "0.6.0-2022.59",
++  "version": "0.6.0-2022.60",
+   "unity": "2022.3",
+   "category": "Pipeline",
+   "description": "This package allows application (cli, agent or other) to connect to the editor or a running game and execute commands (build, run_tests, play/pause, hotreload)",
