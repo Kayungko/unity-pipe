@@ -35,6 +35,20 @@ upipe exec resolve_target --set path=Assets/Panel.prefab:/Panel/Inner/Twin --set
 - 选定后，在原查询上加 `--set global_id=候选的target` 复核。只用 `unique` 的非空 `target` 传给 `get_serialized_fields` 等入口。重载后重新复核，旧实例 ID、层级序号均不可作为写入依据。无有效 ID 或复核报错时停止并重新查询。
 - 只有场景组件可通过上述目标执行已获授权的场景修改。Prefab 源资产走专用命令。通用组件入口遇到重复组件、场景读写入口遇到重复路径会拒绝，避免操作第一个对象。
 
+### 同一组件多字段修改
+
+从 UPM `0.6.0-2022.61` 起，先用 `resolve_target` 确认组件、来源和全局 ID，再用 `get_serialized_fields` 读取预期原值。下例在 PowerShell 中预检外层 Prefab 上一个 BoxCollider 的两项修改，`$id` 为该资产中选定组件的 `target`，`$project` 为目标工程根目录。
+
+```powershell
+$changes = '[{"field":"m_Size.x","expected":1,"value":4},{"field":"m_IsTrigger","expected":false,"value":true}]'
+upipe exec set_serialized_fields --set "target=$id" --set prefab=Assets/Panel.prefab --set "changes=$changes" --project-path $project --json
+```
+
+- 默认仅预检，核对 `fields` 的 before、after 和 `sourcePath`。获得写入授权后，给同一次请求追加 `--set dry_run=false`。参数错误按 `changes[索引]` 定位，原值已变时先重新查询。
+- 同一组件只传一次，每项须含 `field`、`expected` 和 `value`。向量和数组写单个叶字段。引用采用全局 ID、含 `globalId` 的描述或 null。枚举原值沿用读取结果，数字新值默认表示索引，声明数值用 `enum_mode=value`。
+- 指定外层 Prefab 和该容器中的组件 ID 会写局部覆盖。修改嵌套源时重新查询源资产和组件 ID。只有实际写入并重载核对成功时 `saved` 才为 true。
+- 针对场景实例，改用该实例的组件 ID 并省略 `prefab`。命令只应用到场景，确认结果后另行显式保存。不要加入事务 batch。写回执丢失时先读取现状，不自动重发。
+
 ## 2. 三种守门模式（写命令拒绝的判据必须三查）
 
 | 模式 | 命令类 | 表现 | 判据 |

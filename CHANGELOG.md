@@ -6,6 +6,7 @@
 
 ### Added
 
+- UPM `0.6.0-2022.61` 新增 `set_serialized_fields`。一次预检同一组件的多项原值、类型和引用，明确提交后统一应用。场景由调用方另行保存，Prefab 一次保存后重新加载核对。校验失败时恢复文件和受影响的实例覆盖。
 - UPM `0.6.0-2022.60` 增加只读 `resolve_target`，按场景或 Prefab 路径列出同名节点和重复组件，支持字段回读与重载后按全局 ID 复核。GameObject、组件和序列化字段的相关读写命令遇到歧义时返回失败。场景修改命令拒绝直接修改持久化的 Prefab 对象。
 - UPM `0.6.0-2022.59` 的 `get_scene_hierarchy` 支持从场景节点、Prefab 或其子节点开始查询。用 `depth` 限制层数，传 `include_components=false` 跳过组件枚举。无参和只传 `path` 时保留原有返回结构。
 

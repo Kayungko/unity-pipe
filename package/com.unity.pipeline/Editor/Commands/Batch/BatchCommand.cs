@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -144,7 +145,7 @@ namespace Unity.Pipeline.Editor.Commands.Batch
             "profiler_counters", "profiler_marker_info", "profiler_overlaps",
             // Prefab ASSET writes (scene-side prefab ops — instantiate/unpack/revert overrides — are
             // Undo-tracked and stay batchable).
-            "create_prefab", "create_prefab_variant", "apply_prefab_overrides", "save_prefab_contents", "set_prefab_serialized_field",
+            "create_prefab", "create_prefab_variant", "apply_prefab_overrides", "save_prefab_contents", "set_prefab_serialized_field", "set_serialized_fields",
             // Scene persistence and Build Settings scene list.
             "save_scene", "save_all", "add_scene_to_build", "remove_scene_from_build", "set_build_settings",
             // Project settings (their own descriptions say "Not undoable via Ctrl+Z").
@@ -663,3 +664,4 @@ namespace Unity.Pipeline.Editor.Commands.Batch
         }
     }
 }
+#endif

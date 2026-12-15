@@ -9,6 +9,7 @@ using Unity.Pipeline.Editor.Authoring;
 using Unity.Pipeline.Editor.Commands.GameObjects;
 using Unity.Pipeline.Models;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -115,6 +116,24 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
 
             var persistent = ResolveSerializable(new ObjectRef { Path = $"{assetPath}:{childPath}" }, component);
             return ObjectResolver.Describe(persistent);
+        }
+
+        [CliCommand("set_serialized_fields",
+            "Preflight or apply guarded changes to one component from resolve_target. Scene edits require a separate save_scene. Prefab edits save and reload the named asset.",
+            Effect = CommandEffect.Destructive, Tags = new[] { "scripts", "gameobjects/components", "prefabs" })]
+        public static object SetSerializedFields(
+            [CliArg("target", "Verified component GlobalObjectId from resolve_target.", Required = true, StrictInput = true)] string target,
+            [CliArg("changes", "Nonempty array of {field, expected, value}. Use scalar paths or reference IDs.", Required = true, ArbitraryKeys = true)] JArray changes,
+            [CliArg("prefab", "Required only for a saved Prefab component. Path of the containing asset to save.", StrictInput = true)] string prefab = null,
+            [CliArg("dry_run", "Validate all changes without applying them. Pass false to commit.", StrictInput = true)] bool dryRun = true,
+            [CliArg("enum_mode", "Numeric enum inputs use index or underlying value.", Choices = new[] { "index", "value" })] string enumMode = "index")
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new InvalidOperationException("set_serialized_fields requires Edit Mode.");
+            if (changes == null || changes.Count == 0)
+                throw new ArgumentException("changes must contain at least one field.");
+            var edit = new MultiFieldEdit(target, changes, dryRun, ParseEnumMode(enumMode));
+            return edit.Run(prefab);
         }
 
         private static bool ParseEnumMode(string mode)
@@ -306,6 +325,402 @@ namespace Unity.Pipeline.Editor.Commands.Scripts
                 arrayLength = (prop.isArray && prop.propertyType != SerializedPropertyType.String) ? prop.arraySize : (int?)null,
                 value = SerializedPropertyConverter.GetValue(prop)
             };
+        }
+    }
+
+    // The SerializedObject is the staging area. Never apply a partially converted
+    // list or use Editor Undo as a substitute for restoring an on-disk asset.
+    sealed class MultiFieldEdit
+    {
+        readonly string m_Target;
+        readonly JArray m_Changes;
+        readonly bool m_DryRun;
+        readonly bool m_EnumValue;
+        readonly JArray m_Results = new JArray();
+        GameObject m_AssetRoot;
+        GameObject m_Contents;
+
+        internal MultiFieldEdit(string target, JArray changes, bool dryRun, bool enumValue)
+        {
+            m_Target = target;
+            m_Changes = changes;
+            m_DryRun = dryRun;
+            m_EnumValue = enumValue;
+        }
+
+        internal object Run(string prefab)
+        {
+            var component = Resolve(m_Target) as Component;
+            if (component == null)
+                throw new ArgumentException("target must identify one component, not a GameObject or other asset.");
+
+            if (!EditorUtility.IsPersistent(component))
+            {
+                var scene = component.gameObject.scene;
+                if (prefab != null || !scene.isLoaded || string.IsNullOrEmpty(scene.path) ||
+                    EditorSceneManager.IsPreviewScene(scene))
+                    throw new ArgumentException("Scene targets require a saved, loaded scene and no prefab argument.");
+                using (var data = new SerializedObject(component))
+                {
+                    bool changed = Stage(data);
+                    if (!m_DryRun && changed)
+                        ApplyScene(component, data);
+                    return Result(scene.path, changed, false);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(prefab))
+                throw new ArgumentException("A Prefab component requires an explicit prefab asset path.");
+            var path = ProjectPaths.Resolve(prefab, out var error);
+            if (path == null)
+                throw new ArgumentException(error);
+            m_AssetRoot = component.transform.root.gameObject;
+            if (!path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) ||
+                path != AssetDatabase.GetAssetPath(m_AssetRoot))
+                throw new ArgumentException("prefab must be the containing asset of the selected component.");
+            if (PrefabStageUtility.GetCurrentPrefabStage()?.assetPath == path)
+                throw new InvalidOperationException("Close the Prefab Stage for this asset before editing its source.");
+            if (!AssetDatabase.IsOpenForEdit(path) || new System.IO.FileInfo(path).IsReadOnly)
+                throw new InvalidOperationException($"Prefab '{path}' is read-only.");
+
+            bool write = false;
+            string backup = null;
+            List<InstanceOverrides> instances = null;
+            try
+            {
+                m_Contents = PrefabUtility.LoadPrefabContents(path);
+                CheckScripts(m_Contents);
+                var local = (Component)Map(component, m_AssetRoot, m_Contents);
+                using (var data = new SerializedObject(local))
+                {
+                    bool changed = Stage(data);
+                    if (m_DryRun || !changed)
+                        return Result(path, changed, false);
+                    data.ApplyModifiedPropertiesWithoutUndo();
+                    RecordOverrides(local);
+                    Verify(local);
+                }
+
+                instances = InstanceOverrides.Capture(path);
+                backup = FileUtil.GetUniqueTempPathInProject();
+                FileUtil.CopyFileOrDirectory(path, backup);
+                if (!System.IO.File.Exists(backup) ||
+                    !System.IO.File.ReadAllBytes(path).SequenceEqual(System.IO.File.ReadAllBytes(backup)))
+                    throw new InvalidOperationException("Could not snapshot the Prefab before saving.");
+                write = true;
+                PrefabUtility.SaveAsPrefabAsset(m_Contents, path, out var saved);
+                if (!saved)
+                    throw new InvalidOperationException($"Could not save '{path}'.");
+                Unload();
+                // Re-resolve the original ID after import, even if an object with
+                // the same name still occupies its old sibling position.
+                var persistent = Resolve(m_Target) as Component;
+                if (persistent == null || AssetDatabase.GetAssetPath(persistent) != path)
+                    throw new InvalidOperationException("Target identity changed after saving.");
+                m_AssetRoot = persistent.transform.root.gameObject;
+                m_Contents = PrefabUtility.LoadPrefabContents(path);
+                CheckScripts(m_Contents);
+                Verify((Component)Map(persistent, m_AssetRoot, m_Contents));
+                Unload();
+                return Result(path, true, true);
+            }
+            catch (Exception failure) when (write)
+            {
+                Unload();
+                try
+                {
+                    FileUtil.ReplaceFile(backup, path);
+                    AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                    foreach (var instance in instances)
+                        instance.Restore();
+                    if (!System.IO.File.ReadAllBytes(backup).SequenceEqual(System.IO.File.ReadAllBytes(path)))
+                        throw new InvalidOperationException("Restored bytes differ.");
+                }
+                catch (Exception restore)
+                {
+                    var recovery = backup;
+                    backup = null;
+                    throw new InvalidOperationException($"Save failed ({failure.Message}). Restore failed ({restore.Message}). Original preserved at '{recovery}'.");
+                }
+                throw new InvalidOperationException($"Prefab restored after save failed: {failure.Message}", failure);
+            }
+            finally
+            {
+                Unload();
+                if (backup != null)
+                    FileUtil.DeleteFileOrDirectory(backup);
+            }
+        }
+
+        // Reimport can run OnValidate/OnAfterDeserialize on a live instance.
+        // Restoring only the asset may leave new overrides in an otherwise clean scene.
+        // Include nested roots: FindAllInstancesOfPrefab only sees direct instances.
+        sealed class InstanceOverrides
+        {
+            readonly GameObject m_Root;
+            readonly PropertyModification[] m_Original;
+
+            InstanceOverrides(GameObject root)
+            {
+                m_Root = root;
+                m_Original = PrefabUtility.GetPropertyModifications(root) ?? Array.Empty<PropertyModification>();
+            }
+
+            internal static List<InstanceOverrides> Capture(string path)
+            {
+                var roots = new HashSet<GameObject>();
+                foreach (var root in ObjectResolver.OpenSceneRoots())
+                {
+                    foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                    {
+                        var node = t.gameObject;
+                        if (!PrefabUtility.IsAnyPrefabInstanceRoot(node) ||
+                            PrefabUtility.GetCorrespondingObjectFromSourceAtPath(node, path) == null)
+                            continue;
+                        var outer = PrefabUtility.GetOutermostPrefabInstanceRoot(node);
+                        if (outer != null)
+                            roots.Add(outer);
+                    }
+                }
+                return roots.Select(go => new InstanceOverrides(go)).ToList();
+            }
+
+            bool Matches()
+            {
+                var current = PrefabUtility.GetPropertyModifications(m_Root) ?? Array.Empty<PropertyModification>();
+                return current.Length == m_Original.Length && current.Zip(m_Original, (a, b) =>
+                    a.target == b.target && a.propertyPath == b.propertyPath &&
+                    a.value == b.value && a.objectReference == b.objectReference).All(equal => equal);
+            }
+
+            internal void Restore()
+            {
+                if (m_Root == null)
+                    throw new InvalidOperationException("An affected Prefab instance disappeared.");
+                if (Matches())
+                    return;
+                PrefabUtility.SetPropertyModifications(m_Root, m_Original);
+                if (!Matches())
+                    throw new InvalidOperationException($"Could not restore overrides on '{m_Root.name}'.");
+            }
+        }
+
+        void Unload()
+        {
+            if (m_Contents != null)
+                PrefabUtility.UnloadPrefabContents(m_Contents);
+            m_Contents = null;
+        }
+
+        static void CheckScripts(GameObject root)
+        {
+            foreach (var item in root.GetComponentsInChildren<Transform>(true))
+                if (GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(item.gameObject) != 0)
+                    throw new InvalidOperationException($"Missing Script on '{item.name}'.");
+        }
+
+        static void RecordOverrides(Component component)
+        {
+            if (PrefabUtility.IsPartOfPrefabInstance(component))
+                PrefabUtility.RecordPrefabInstancePropertyModifications(component);
+        }
+
+        void ApplyScene(Component component, SerializedObject data)
+        {
+            using (var scope = new AuthoringUndoScope("Set serialized fields"))
+            {
+                var group = Undo.GetCurrentGroup();
+                try
+                {
+                    Undo.RegisterCompleteObjectUndo(component, "Set serialized fields");
+                    data.ApplyModifiedPropertiesWithoutUndo();
+                    RecordOverrides(component);
+                    Verify(component);
+                    EditorSceneManager.MarkSceneDirty(component.gameObject.scene);
+                }
+                catch
+                {
+                    scope.Cancel();
+                    Undo.RevertAllDownToGroup(group);
+                    throw;
+                }
+            }
+        }
+
+        object Result(string path, bool changed, bool saved) => new
+        {
+            target = m_Target, sourcePath = path, dryRun = m_DryRun, changed,
+            applied = changed && !m_DryRun, saved, fields = m_Results
+        };
+
+        static Object Resolve(string id)
+        {
+            if (!GlobalObjectId.TryParse(id, out var gid) || gid.targetObjectId == 0)
+                throw new ArgumentException("Expected a valid GlobalObjectId from resolve_target.");
+            var obj = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid);
+            if (obj == null || GlobalObjectId.GetGlobalObjectIdSlow(obj).ToString() != id)
+                throw new ArgumentException("Stale GlobalObjectId. Resolve the target again.");
+            return obj;
+        }
+
+        // Map between a saved asset and its isolated contents without name
+        // searches. Duplicate siblings and repeated same-type components matter.
+        static Object Map(Object value, GameObject from, GameObject to)
+        {
+            var node = value as GameObject ?? (value as Component)?.gameObject;
+            if (node == null || node.transform.root.gameObject != from)
+                return value;
+            var indices = new Stack<int>();
+            for (var t = node.transform; t.parent != null; t = t.parent)
+                indices.Push(t.GetSiblingIndex());
+            var dest = to.transform;
+            foreach (var index in indices)
+                dest = dest.GetChild(index);
+            if (ObjectResolver.GetHierarchyPath(node) != ObjectResolver.GetHierarchyPath(dest.gameObject))
+                throw new InvalidOperationException("Prefab hierarchy changed.");
+            if (value is GameObject)
+                return dest.gameObject;
+            var slot = Array.IndexOf(node.GetComponents<Component>(), value);
+            var result = dest.GetComponents<Component>()[slot];
+            if (result == null || result.GetType() != value.GetType())
+                throw new InvalidOperationException("Prefab component changed.");
+            return result;
+        }
+
+        bool Stage(SerializedObject data)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < m_Changes.Count; i++)
+            {
+                var item = m_Changes[i] as JObject;
+                var name = item?["field"]?.Type == JTokenType.String ? (string)item["field"] : null;
+                try
+                {
+                    if (string.IsNullOrWhiteSpace(name) || item.Count != 3 ||
+                        item["expected"] == null || item["value"] == null)
+                        throw new ArgumentException("Provide exactly field, expected and value.");
+                    var prop = data.FindProperty(name);
+                    if (prop == null || prop.propertyPath != name || !prop.editable)
+                        throw new ArgumentException("Field missing, noncanonical or not editable.");
+                    if (!seen.Add(name))
+                        throw new ArgumentException("Duplicate field.");
+                    switch (name.Split('.')[0])
+                    {
+                        case "m_Script": case "m_GameObject": case "m_PrefabAsset":
+                        case "m_PrefabInstance": case "m_CorrespondingSourceObject":
+                        case "m_Father": case "m_Children": case "m_ObjectHideFlags":
+                            throw new ArgumentException("Structural fields are not supported.");
+                    }
+
+                    var before = Read(prop);
+                    var expected = item["expected"];
+                    if (prop.propertyType == SerializedPropertyType.ObjectReference && expected is JObject handle)
+                        expected = handle["globalId"];
+                    if (!Same(before, expected))
+                        throw new ArgumentException($"Expected value differs from current value {before.ToString(Newtonsoft.Json.Formatting.None)}.");
+                    Set(prop, item["value"]);
+                    var after = Read(prop);
+                    m_Results.Add(new JObject { ["field"] = name, ["before"] = before, ["after"] = after });
+                }
+                catch (Exception ex)
+                {
+                    throw new ArgumentException($"changes[{i}] '{name}': {ex.Message}", ex);
+                }
+            }
+            return m_Results.Any(row => !Same(row["before"], row["after"]));
+        }
+
+        static bool Same(JToken a, JToken b)
+        {
+            if (a.Type == JTokenType.Float && b != null && (b.Type == JTokenType.Integer || b.Type == JTokenType.Float))
+                return a.Value<double>() == b.Value<double>();
+            return JToken.DeepEquals(a, b);
+        }
+
+        JToken Read(SerializedProperty prop)
+        {
+            switch (prop.propertyType)
+            {
+                case SerializedPropertyType.ObjectReference:
+                    var obj = prop.objectReferenceValue;
+                    if (obj == null)
+                    {
+                        if (prop.objectReferenceInstanceIDValue != 0)
+                            throw new ArgumentException("Missing reference.");
+                        return JValue.CreateNull();
+                    }
+                    if (m_Contents != null)
+                        obj = Map(obj, m_Contents, m_AssetRoot);
+                    var id = GlobalObjectId.GetGlobalObjectIdSlow(obj).ToString();
+                    if (Resolve(id) != obj)
+                        throw new ArgumentException("Reference is not stable.");
+                    return new JValue(id);
+                case SerializedPropertyType.Integer:
+                case SerializedPropertyType.Float:
+                case SerializedPropertyType.Boolean:
+                case SerializedPropertyType.String:
+                case SerializedPropertyType.Enum:
+                    return JToken.FromObject(SerializedPropertyConverter.GetValue(prop));
+                default:
+                    throw new ArgumentException("Select a scalar leaf, array element or object reference.");
+            }
+        }
+
+        void Set(SerializedProperty prop, JToken value)
+        {
+            var type = value.Type;
+            switch (prop.propertyType)
+            {
+                case SerializedPropertyType.ObjectReference:
+                    if (value is JObject handle)
+                    {
+                        if (handle["globalId"]?.Type != JTokenType.String)
+                            throw new ArgumentException("A reference object requires a globalId.");
+                        value = handle["globalId"];
+                    }
+                    if (value == null || (value.Type != JTokenType.Null && value.Type != JTokenType.String))
+                        throw new ArgumentException("Use a GlobalObjectId or null for a reference.");
+                    var obj = value.Type == JTokenType.Null ? null : Resolve((string)value);
+                    if (obj != null && !EditorUtility.IsPersistent(obj))
+                    {
+                        var owner = (Component)prop.serializedObject.targetObject;
+                        var go = obj as GameObject ?? (obj as Component)?.gameObject;
+                        if (m_Contents != null || go == null || go.scene != owner.gameObject.scene)
+                            throw new ArgumentException("Reference belongs to a different scene.");
+                    }
+                    if (obj != null && m_Contents != null)
+                        obj = Map(obj, m_AssetRoot, m_Contents);
+                    prop.objectReferenceValue = obj;
+                    if (prop.objectReferenceValue != obj)
+                        throw new ArgumentException("Incompatible reference.");
+                    return;
+                case SerializedPropertyType.Integer when type != JTokenType.Integer:
+                case SerializedPropertyType.Boolean when type != JTokenType.Boolean:
+                case SerializedPropertyType.String when type != JTokenType.String:
+                case SerializedPropertyType.Float when type != JTokenType.Integer && type != JTokenType.Float:
+                case SerializedPropertyType.Enum when type != JTokenType.Integer && type != JTokenType.String:
+                    throw new ArgumentException($"Expected {prop.propertyType}, received {type}.");
+            }
+            SerializedPropertyConverter.SetValue(prop, value, m_EnumValue);
+            if (prop.propertyType == SerializedPropertyType.Integer && prop.longValue != value.Value<long>())
+                throw new ArgumentException("Integer is out of range.");
+            if (prop.propertyType == SerializedPropertyType.Float &&
+                (double.IsNaN(prop.doubleValue) || double.IsInfinity(prop.doubleValue)))
+                throw new ArgumentException("Float must be finite.");
+        }
+
+        void Verify(Component component)
+        {
+            using (var data = new SerializedObject(component))
+            {
+                foreach (var row in m_Results)
+                {
+                    var name = (string)row["field"];
+                    var prop = data.FindProperty(name);
+                    if (prop == null || !Same(Read(prop), row["after"]))
+                        throw new InvalidOperationException($"Readback mismatch for field '{name}'.");
+                }
+            }
         }
     }
 }
