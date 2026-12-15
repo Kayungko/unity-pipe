@@ -138,7 +138,7 @@ func (r *ExecResponse) CommandError(command string) error {
 		default:
 			return nil
 		}
-	case "run_script", "run_tests":
+	case "run_script", "run_tests", "screenshot":
 		var result struct {
 			Success *bool  `json:"success"`
 			Error   string `json:"error"`
