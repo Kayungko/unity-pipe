@@ -42,7 +42,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
             [CliArg("width", "Output width in px (default 1280; capped 4096).")] int width = 1280,
             [CliArg("height", "Output height in px (default 720; capped 4096).")] int height = 720,
             [CliArg("camera", "Optional camera name (source=camera only); defaults to Camera.main, else the first enabled camera.")] string camera = null,
-            [CliArg("save_path", "Optional project-relative path to write the PNG (e.g. Screenshots/foo.png). When set, the result omits the inline base64 image unless include_inline_image=true.")] string savePath = null,
+            [CliArg("save_path", "Optional PNG path under the authoring root (default Assets). Screenshots/foo.png normally creates Assets/Screenshots/foo.png. Omit to avoid importing an asset. When set, the result omits the inline base64 image unless include_inline_image=true.")] string savePath = null,
             [CliArg("include_inline_image", "Also return the image inline as base64 when save_path is set (default false: path-only result). Only meaningful together with save_path.")] bool includeInlineImage = false,
             [CliArg("max_resolution", "Cap on the inline image's longest edge (e.g. 512). Only applies when an inline image is returned (no save_path, or save_path + include_inline_image=true); the save_path file keeps the requested resolution.")] int maxResolution = 0,
             [CliArg("source", "What to capture: 'camera' (default) renders a camera (misses Screen Space - Overlay UI); 'screen' captures the composited game view incl. overlay canvases (HUDs), Play Mode only.")] string source = "camera",
@@ -194,7 +194,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
         public static CaptureResult CaptureSceneView(
             [CliArg("width", "Output width in px (default 1280; capped 4096).")] int width = 1280,
             [CliArg("height", "Output height in px (default 720; capped 4096).")] int height = 720,
-            [CliArg("save_path", "Optional project-relative path to write the PNG (e.g. Screenshots/foo.png). When set, the result omits the inline base64 image unless include_inline_image=true.")] string savePath = null,
+            [CliArg("save_path", "Optional PNG path under the authoring root (default Assets). Screenshots/foo.png normally creates Assets/Screenshots/foo.png. Omit to avoid importing an asset. When set, the result omits the inline base64 image unless include_inline_image=true.")] string savePath = null,
             [CliArg("include_inline_image", "Also return the image inline as base64 when save_path is set (default false: path-only result). Only meaningful together with save_path.")] bool includeInlineImage = false,
             [CliArg("max_resolution", "Cap on the inline image's longest edge (e.g. 512). Only applies when an inline image is returned (no save_path, or save_path + include_inline_image=true); the save_path file keeps the requested resolution.")] int maxResolution = 0,
             [CliArg("source", "camera (default) renders the scene camera; screen reads the displayed Scene View window.")] string source = "camera")
@@ -639,7 +639,7 @@ namespace Unity.Pipeline.Editor.Commands.Capture
         }
 
         /// <summary>Throw when no GPU is available (batchmode/headless), where a render would be blank.</summary>
-        private static void GuardHasGpu()
+        internal static void GuardHasGpu()
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 throw new InvalidOperationException("No GPU available (batchmode/headless); cannot capture.");

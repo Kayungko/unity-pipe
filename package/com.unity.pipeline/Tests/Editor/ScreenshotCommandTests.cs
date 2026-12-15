@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
@@ -74,6 +75,28 @@ namespace Unity.Pipeline.Tests.Editor
 
             Assert.IsFalse(result.Success);
             StringAssert.Contains(">= 0", result.Message);
+        }
+
+        [Test]
+        public void Screenshot_NoGraphicsDevice_RejectsBeforeRendering()
+        {
+            if (HasGraphics)
+                Assert.Ignore("Requires an Editor started with -nographics.");
+
+            var go = new GameObject("Pipeline_Test_Camera");
+            try
+            {
+                go.AddComponent<Camera>();
+                var path = Path.Combine(m_TempDir, "headless.png");
+                var error = Assert.Throws<System.InvalidOperationException>(() =>
+                    ScreenshotCommand.CaptureScreenshot(view: "game", output: path));
+                StringAssert.Contains("No GPU", error.Message);
+                Assert.IsFalse(File.Exists(path));
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
         }
 
         [Test]
@@ -158,3 +181,4 @@ namespace Unity.Pipeline.Tests.Editor
         }
     }
 }
+#endif

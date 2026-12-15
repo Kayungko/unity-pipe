@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using System;
 using System.Globalization;
 using System.IO;
@@ -25,7 +26,7 @@ namespace Unity.Pipeline.Editor.Commands
         const int k_DefaultWidth = 1920;
         const int k_DefaultHeight = 1080;
 
-        [CliCommand("screenshot", "Capture the Scene or Game view as a PNG and return its file path", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "capture" })]
+        [CliCommand("screenshot", "Capture the Scene or Game view as a PNG and return its file path. Requires a graphics device (omit -nographics).", MainThreadRequired = true, Effect = CommandEffect.Destructive, Tags = new[] { "capture" })]
         public static ScreenshotResponse CaptureScreenshot(
             [CliArg("view", "Which view to capture: 'game' (default) or 'scene'")] string view = "game",
             [CliArg("output", "Output PNG path (absolute, or relative to the project root). Defaults to a timestamped file under <project>/Temp/pipeline-screenshots/.")] string output = "",
@@ -42,6 +43,9 @@ namespace Unity.Pipeline.Editor.Commands
             var camera = ResolveCamera(normalizedView, out var resolveError);
             if (camera == null)
                 return ScreenshotResponse.Fail(resolveError);
+
+            // Camera.Render can crash the 2022.3 Editor on a null graphics device.
+            Capture.CaptureCommands.GuardHasGpu();
 
             // Default the size to the camera's current pixel size, falling back to 1080p when the
             // camera reports nothing useful (can happen for an off-screen scene camera).
@@ -196,3 +200,4 @@ namespace Unity.Pipeline.Editor.Commands
         };
     }
 }
+#endif

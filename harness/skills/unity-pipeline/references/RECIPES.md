@@ -49,6 +49,27 @@ upipe exec set_serialized_fields --set "target=$id" --set prefab=Assets/Panel.pr
 - 指定外层 Prefab 和该容器中的组件 ID 会写局部覆盖。修改嵌套源时重新查询源资产和组件 ID。只有实际写入并重载核对成功时 `saved` 才为 true。
 - 针对场景实例，改用该实例的组件 ID 并省略 `prefab`。命令只应用到场景，确认结果后另行显式保存。不要加入事务 batch。写回执丢失时先读取现状，不自动重发。
 
+### 场景实例修改前后截图
+
+`upipe open` 启动的新 Editor 使用 `-nographics`，复用已有 Editor 时取决于它的启动参数。需要截图时，使用已启用图形设备的 Editor。遇到 `No GPU` 停止截图，不要改用 `screenshot`，低于 `0.6.0-2022.62` 的包在没有图形设备时可能导致 Editor 崩溃。
+
+先查 `help screenshot --inputs` 和 `help capture_game_view --inputs`。以下两条命令择一使用，两者都是相机离屏渲染，不能验证 Overlay UI。
+
+- 要求截图放在工程根目录下且不导入资产时，先核对唯一启用的游戏相机就是目标相机。`screenshot` 的 `output` 相对工程根目录。回读 `path`、`width` 和 `height`。
+
+```powershell
+upipe exec screenshot --set view=game --set width=960 --set height=540 --set output=Screenshots/before.png --project-path $project --json
+```
+
+- 需要指定相机时，确认相机名称唯一。省略 `save_path` 可取回内联 PNG，由调用方写到工程外。该参数的相对路径基于创作根目录（`get_authoring_root`，默认 `Assets`）。只有获准创建资产时才传入，并检查 `savedPath`。下例默认会创建 `Assets/Screenshots/before.png`。
+
+```powershell
+upipe exec capture_game_view --set source=camera --set camera=SignalCamera --set width=960 --set height=540 --set save_path=Screenshots/before.png --project-path $project --json
+```
+
+- 要求前后对照时，先确认基线截图成功。完成预检、单次写入和回读后，仅保存获准的场景。重开后按原 `global_id` 复核目标、字段值和同名节点，再用相同相机及尺寸另存 `Screenshots/after.png`。
+- 写回执为 `outcome_unknown` 时，先重新定位并读取实际字段。区分已应用和已保存，不能用命令超时推断写入失败，也不要重发写入。
+
 ## 2. 三种守门模式（写命令拒绝的判据必须三查）
 
 | 模式 | 命令类 | 表现 | 判据 |
